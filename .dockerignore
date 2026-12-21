@@ -1,0 +1,9 @@
+node_modules
+.next
+bot/node_modules
+bot/dist
+.git
+.env
+.env.local
+.env.*.local
+*.log

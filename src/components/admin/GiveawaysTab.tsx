@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import { Edit3, Pause, Play, Plus, StopCircle, X } from "lucide-react";
 import { useStore } from "@/lib/store";
 import type { Giveaway, GiveawayStatus } from "@/lib/types";
+import { DiscordBotPanel } from "@/components/admin/DiscordBotPanel";
 
 export function GiveawaysTab() {
   const { giveaways, roles, entries, createGiveaway, updateGiveaway, setGiveawayStatus } = useStore();
@@ -303,6 +304,8 @@ export function GiveawaysTab() {
           </div>
         </form>
       )}
+
+      <DiscordBotPanel />
 
       <div className="panel overflow-x-auto rounded-md">
         <table className="w-full text-left text-xs">

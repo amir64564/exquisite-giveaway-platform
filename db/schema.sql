@@ -197,3 +197,116 @@ CREATE INDEX IF NOT EXISTS idx_winners_giveaway ON winners(giveaway_id);
 CREATE INDEX IF NOT EXISTS idx_activity_date ON activity_daily(activity_date);
 CREATE INDEX IF NOT EXISTS idx_audit_created ON audit_logs(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_users_access_role ON users(access_role);
+
+-- ============================================================================
+-- 17+. TESSERA-STYLE DISCORD BOT EXTENSION (backward compatible, idempotent)
+-- Safe to re-run on existing databases. Existing tables/columns are untouched.
+-- ============================================================================
+
+-- 17. Giveaway extensions for Discord posting, role gates, multipliers & draws
+ALTER TABLE giveaways ADD COLUMN IF NOT EXISTS external_id TEXT;               -- website/demo id (e.g. 'gw-01') mapped to this row
+ALTER TABLE giveaways ADD COLUMN IF NOT EXISTS discord_channel_id TEXT;
+ALTER TABLE giveaways ADD COLUMN IF NOT EXISTS discord_message_id TEXT;
+ALTER TABLE giveaways ADD COLUMN IF NOT EXISTS required_role_mode TEXT NOT NULL DEFAULT 'ALL';
+ALTER TABLE giveaways ADD COLUMN IF NOT EXISTS multiplier_mode TEXT NOT NULL DEFAULT 'STACKING';
+ALTER TABLE giveaways ADD COLUMN IF NOT EXISTS max_tickets INTEGER;
+ALTER TABLE giveaways ADD COLUMN IF NOT EXISTS auto_draw BOOLEAN NOT NULL DEFAULT TRUE;
+ALTER TABLE giveaways ADD COLUMN IF NOT EXISTS draw_mode TEXT NOT NULL DEFAULT 'AUTOMATIC';
+ALTER TABLE giveaways ADD COLUMN IF NOT EXISTS audit_hash TEXT;
+ALTER TABLE giveaways ADD COLUMN IF NOT EXISTS spot_type TEXT NOT NULL DEFAULT 'GTD';
+ALTER TABLE giveaways ADD COLUMN IF NOT EXISTS required_roles JSONB NOT NULL DEFAULT '[]'::jsonb;   -- [{roleId,name}] (works before role sync)
+ALTER TABLE giveaways ADD COLUMN IF NOT EXISTS role_multipliers JSONB NOT NULL DEFAULT '[]'::jsonb; -- [{roleId,name,bonus}] snapshot from website
+ALTER TABLE giveaways ADD COLUMN IF NOT EXISTS drawn_at TIMESTAMPTZ;
+
+CREATE UNIQUE INDEX IF NOT EXISTS uq_giveaways_external_id ON giveaways(external_id) WHERE external_id IS NOT NULL;
+
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'giveaways_required_role_mode_chk') THEN
+    ALTER TABLE giveaways ADD CONSTRAINT giveaways_required_role_mode_chk CHECK (required_role_mode IN ('ALL', 'ANY'));
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'giveaways_multiplier_mode_chk') THEN
+    ALTER TABLE giveaways ADD CONSTRAINT giveaways_multiplier_mode_chk CHECK (multiplier_mode IN ('STACKING', 'HIGHEST_ONLY'));
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'giveaways_draw_mode_chk') THEN
+    ALTER TABLE giveaways ADD CONSTRAINT giveaways_draw_mode_chk CHECK (draw_mode IN ('AUTOMATIC', 'MANUAL'));
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'giveaways_max_tickets_chk') THEN
+    ALTER TABLE giveaways ADD CONSTRAINT giveaways_max_tickets_chk CHECK (max_tickets IS NULL OR max_tickets >= 1);
+  END IF;
+END $$;
+
+-- Users may now save a public Solana address too (EVM or SOL). Still PUBLIC addresses only.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS wallet_chain TEXT;
+
+-- 18. Discord-aware giveaway entries (Discord button / Website / Auto-Join), keyed by Discord user id
+CREATE TABLE IF NOT EXISTS giveaway_entries (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  giveaway_id UUID NOT NULL REFERENCES giveaways(id) ON DELETE CASCADE,
+  discord_id TEXT NOT NULL,
+  discord_username TEXT,
+  wallet_address TEXT,
+  base_tickets INTEGER NOT NULL DEFAULT 1,
+  bonus_tickets INTEGER NOT NULL DEFAULT 0,
+  total_tickets INTEGER NOT NULL DEFAULT 1,
+  matched_roles JSONB NOT NULL DEFAULT '[]'::jsonb,
+  entry_source TEXT NOT NULL DEFAULT 'DISCORD' CHECK (entry_source IN ('DISCORD', 'WEBSITE', 'AUTO_JOIN')),
+  status TEXT NOT NULL DEFAULT 'ELIGIBLE' CHECK (status IN ('ELIGIBLE', 'DISQUALIFIED')),
+  disqualification_reason TEXT,
+  entered_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE (giveaway_id, discord_id)
+);
+
+-- 19. Discord bot draw executions (audit trail incl. rerolls)
+CREATE TABLE IF NOT EXISTS giveaway_draws (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  giveaway_id UUID NOT NULL REFERENCES giveaways(id) ON DELETE CASCADE,
+  selection_mode TEXT NOT NULL CHECK (selection_mode IN ('AUTOMATIC', 'MANUAL', 'REROLL')),
+  executed_by TEXT NOT NULL DEFAULT 'system',
+  eligible_count INTEGER NOT NULL DEFAULT 0,
+  disqualified_count INTEGER NOT NULL DEFAULT 0,
+  disqualified_reasons JSONB NOT NULL DEFAULT '[]'::jsonb,
+  pool_snapshot JSONB NOT NULL DEFAULT '[]'::jsonb,
+  total_ticket_pool INTEGER NOT NULL DEFAULT 0,
+  winners_count INTEGER NOT NULL DEFAULT 0,
+  audit_hash TEXT NOT NULL,
+  drawn_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- 20. Discord bot winners (wallet kept private: CM/Admin CSV only, never posted publicly)
+CREATE TABLE IF NOT EXISTS giveaway_winners (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  giveaway_id UUID NOT NULL REFERENCES giveaways(id) ON DELETE CASCADE,
+  draw_id UUID REFERENCES giveaway_draws(id) ON DELETE SET NULL,
+  discord_id TEXT NOT NULL,
+  discord_username TEXT,
+  wallet_address TEXT,
+  tickets_at_draw INTEGER NOT NULL DEFAULT 1,
+  selection_mode TEXT NOT NULL CHECK (selection_mode IN ('AUTOMATIC', 'MANUAL', 'REROLL')),
+  audit_hash TEXT,
+  is_active BOOLEAN NOT NULL DEFAULT TRUE,   -- FALSE once replaced by a reroll
+  announced_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- 21. Website <-> Bot job queue (DB polling fallback every 5s when HTTP dispatch is unavailable)
+CREATE TABLE IF NOT EXISTS bot_jobs (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  job_type TEXT NOT NULL CHECK (job_type IN ('PUBLISH_GIVEAWAY', 'UPDATE_GIVEAWAY', 'DRAW_GIVEAWAY', 'REROLL_GIVEAWAY', 'SYNC_ROLES')),
+  giveaway_id UUID REFERENCES giveaways(id) ON DELETE CASCADE,
+  payload JSONB NOT NULL DEFAULT '{}'::jsonb,
+  status TEXT NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING', 'PROCESSING', 'DONE', 'FAILED')),
+  attempts INTEGER NOT NULL DEFAULT 0,
+  last_error TEXT,
+  result JSONB,
+  created_by TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  processed_at TIMESTAMPTZ
+);
+
+CREATE INDEX IF NOT EXISTS idx_giveaway_entries_giveaway ON giveaway_entries(giveaway_id, status);
+CREATE INDEX IF NOT EXISTS idx_giveaway_entries_wallet ON giveaway_entries(wallet_address);
+CREATE INDEX IF NOT EXISTS idx_giveaway_winners_giveaway ON giveaway_winners(giveaway_id, is_active);
+CREATE INDEX IF NOT EXISTS idx_bot_jobs_pending ON bot_jobs(status, created_at);
+CREATE INDEX IF NOT EXISTS idx_giveaways_autodraw ON giveaways(status, ends_at) WHERE auto_draw = TRUE;

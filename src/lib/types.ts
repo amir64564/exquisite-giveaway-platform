@@ -1,6 +1,14 @@
 export type GiveawayStatus = "UPCOMING" | "LIVE" | "PAUSED" | "COMPLETED";
 export type SelectionMethod = "AUTOMATIC" | "MANUAL";
 export type WinnerStatus = "PENDING" | "CONFIRMED" | "DELIVERED";
+export type AccessRole = "MEMBER" | "CM" | "ADMIN";
+export type CompasCharacterId = "pollen-01" | "hive-07" | "mint-88" | "atelier-x";
+
+export interface CompasReaction {
+  id: number;
+  message: string;
+  mood: "CELEBRATE" | "WARN" | "VERIFY" | "SWITCH" | "INFO";
+}
 
 export interface DiscordRole {
   id: string;
@@ -27,7 +35,12 @@ export interface Member {
   displayName: string;
   avatarColor: string;
   avatarInitials: string;
-  isAdmin: boolean;
+  accessRole: AccessRole;
+  isAdmin: boolean; // Convenience mirror: accessRole === "ADMIN"
+  inServer: boolean;
+  lastRolesVerifiedAt: string;
+  isBlacklisted: boolean;
+  blacklistReason?: string;
   roleIds: string[];
   walletAddress: string | null;
   walletSavedAt: string | null;
@@ -60,7 +73,7 @@ export interface Giveaway {
   baseTickets: number;
   maxTicketsCap: number | null;
   mandatoryRoleIds: string[];
-  roleBonusOverrides: Record<string, number>; // optional per-giveaway override
+  roleBonusOverrides: Record<string, number>;
   allowAutoJoin: boolean;
   preventDuplicateWinners: boolean;
   createdAt: string;
@@ -76,6 +89,12 @@ export interface GiveawayEntry {
   snapshotTickets: number;
 }
 
+export interface DisqualifiedEntry {
+  memberId: string;
+  discordUsername: string;
+  reason: string;
+}
+
 export interface DrawRecord {
   id: string;
   giveawayId: string;
@@ -84,6 +103,8 @@ export interface DrawRecord {
   executedBy: string;
   executedAt: string;
   eligibleCount: number;
+  disqualifiedCount: number;
+  disqualifiedReasons: DisqualifiedEntry[];
   totalTicketPool: number;
   winnersCount: number;
   auditHash: string;
@@ -115,6 +136,12 @@ export interface AuditLogEntry {
   details: string;
 }
 
+export interface TeamPermissions {
+  cmCanRunDraws: boolean;
+  cmCanUpdateWinnerStatus: boolean;
+  cmCanExportWallets: boolean;
+}
+
 export interface PlatformSettings {
   guildName: string;
   guildId: string;
@@ -123,6 +150,7 @@ export interface PlatformSettings {
   requireWalletBeforeEntry: boolean;
   uniqueWalletPerAccount: boolean;
   autoJoinSweepEnabled: boolean;
+  teamPermissions: TeamPermissions;
 }
 
 export interface TicketBreakdown {

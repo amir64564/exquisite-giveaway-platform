@@ -1,11 +1,12 @@
 -- ============================================================================
 -- EXQUISITE Giveaway Platform — Modular PostgreSQL Schema (PostgreSQL 16+)
 -- Security: NEVER stores private keys or seed phrases. OAuth tokens encrypted.
+-- Access Control: 3-tier RBAC (MEMBER, CM, ADMIN) + per-feature team permissions.
 -- ============================================================================
 
 CREATE EXTENSION IF NOT EXISTS "pgcrypto";
 
--- 1. Platform Users (Discord OAuth2 + One-Time Public Wallet + Auto-Join Consent)
+-- 1. Platform Users (Discord OAuth2 + One-Time Public Wallet + Auto-Join Consent + 3-tier RBAC)
 CREATE TABLE IF NOT EXISTS users (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   discord_id TEXT NOT NULL UNIQUE,
@@ -16,7 +17,11 @@ CREATE TABLE IF NOT EXISTS users (
   wallet_saved_at TIMESTAMPTZ,
   auto_join_enabled BOOLEAN NOT NULL DEFAULT FALSE,
   auto_join_consented_at TIMESTAMPTZ,
+  access_role TEXT NOT NULL DEFAULT 'MEMBER' CHECK (access_role IN ('MEMBER', 'CM', 'ADMIN')),
   is_admin BOOLEAN NOT NULL DEFAULT FALSE,
+  is_blacklisted BOOLEAN NOT NULL DEFAULT FALSE,
+  blacklist_reason TEXT,
+  last_roles_verified_at TIMESTAMPTZ,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
@@ -100,7 +105,7 @@ CREATE TABLE IF NOT EXISTS giveaway_role_rules (
   PRIMARY KEY (giveaway_id, role_id)
 );
 
--- 9. Giveaway Entries (Manual & Auto-Join)
+-- 9. Giveaway Entries (Manual + Auto-Join)
 CREATE TABLE IF NOT EXISTS entries (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   giveaway_id UUID NOT NULL REFERENCES giveaways(id) ON DELETE CASCADE,
@@ -111,27 +116,28 @@ CREATE TABLE IF NOT EXISTS entries (
   UNIQUE (giveaway_id, user_id)
 );
 
--- 10. Draw Executions (Automatic Weighted & Manual Selection)
+-- 10. Draw Executions (Automatic & Manual, with Draw-Time Anti-Cheat Disqualification Audit)
 CREATE TABLE IF NOT EXISTS draws (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   giveaway_id UUID NOT NULL REFERENCES giveaways(id) ON DELETE CASCADE,
   method TEXT NOT NULL CHECK (method IN ('AUTOMATIC', 'MANUAL')),
   executed_by UUID REFERENCES users(id),
-  executed_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  eligible_count INTEGER NOT NULL DEFAULT 0,
-  total_ticket_pool INTEGER NOT NULL DEFAULT 0,
-  winners_count INTEGER NOT NULL DEFAULT 0,
+  eligible_count INTEGER NOT NULL,
+  disqualified_count INTEGER NOT NULL DEFAULT 0,
+  disqualified_reasons JSONB NOT NULL DEFAULT '[]'::jsonb,
+  total_ticket_pool INTEGER NOT NULL,
+  winners_count INTEGER NOT NULL,
   audit_hash TEXT NOT NULL,
-  notes TEXT
+  notes TEXT,
+  executed_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
--- 11. Draw Eligibility & Ticket Snapshots (frozen at draw time)
+-- 11. Draw-Time Eligibility Snapshots (immutable record of verified tickets at draw)
 CREATE TABLE IF NOT EXISTS draw_snapshots (
   draw_id UUID NOT NULL REFERENCES draws(id) ON DELETE CASCADE,
   user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  discord_id TEXT NOT NULL,
   verified_tickets INTEGER NOT NULL,
-  role_ids JSONB NOT NULL DEFAULT '[]'::jsonb,
+  verified_roles JSONB NOT NULL DEFAULT '[]'::jsonb,
   PRIMARY KEY (draw_id, user_id)
 );
 
@@ -179,7 +185,7 @@ CREATE TABLE IF NOT EXISTS audit_logs (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
--- 16. Platform Settings (key-value JSON)
+-- 16. Platform Settings & Team Permissions (key-value JSON)
 CREATE TABLE IF NOT EXISTS settings (
   key TEXT PRIMARY KEY,
   value JSONB NOT NULL,
@@ -190,3 +196,4 @@ CREATE INDEX IF NOT EXISTS idx_entries_giveaway ON entries(giveaway_id);
 CREATE INDEX IF NOT EXISTS idx_winners_giveaway ON winners(giveaway_id);
 CREATE INDEX IF NOT EXISTS idx_activity_date ON activity_daily(activity_date);
 CREATE INDEX IF NOT EXISTS idx_audit_created ON audit_logs(created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_users_access_role ON users(access_role);

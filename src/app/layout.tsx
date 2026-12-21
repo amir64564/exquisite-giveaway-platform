@@ -5,6 +5,7 @@ import { StoreProvider } from "@/lib/store";
 import { Navbar } from "@/components/Navbar";
 import { Footer } from "@/components/Footer";
 import { CompasCompanion } from "@/components/CompasCompanion";
+import { RoleSimulatorDrawer } from "@/components/RoleSimulatorDrawer";
 
 const jetbrains = JetBrains_Mono({
   subsets: ["latin"],
@@ -47,6 +48,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             </main>
             <Footer />
           </div>
+          <RoleSimulatorDrawer />
           <CompasCompanion />
         </StoreProvider>
       </body>

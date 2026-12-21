@@ -6,7 +6,9 @@ import { RotateCcw } from "lucide-react";
 import { useStore } from "@/lib/store";
 
 export function Footer() {
-  const { resetDemoData } = useStore();
+  const { currentUser, resetDemoData } = useStore();
+  const isAdmin = currentUser?.accessRole === "ADMIN";
+  const isCmOrAdmin = currentUser?.accessRole === "CM" || isAdmin;
 
   return (
     <footer className="mt-16 border-t border-border bg-surface/80">
@@ -45,9 +47,16 @@ export function Footer() {
           <Link href="/winners" className="hover:text-cream">
             Winners
           </Link>
-          <Link href="/admin" className="hover:text-cream">
-            Admin
-          </Link>
+          {isCmOrAdmin && (
+            <Link href="/cm" className="text-amber hover:text-cream">
+              CM Panel
+            </Link>
+          )}
+          {isAdmin && (
+            <Link href="/admin" className="text-terracotta hover:text-cream">
+              Admin
+            </Link>
+          )}
           <button
             type="button"
             onClick={() => {

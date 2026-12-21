@@ -3,7 +3,7 @@ import { dispatchToBot } from "@/lib/botBridge";
 
 export const dynamic = "force-dynamic";
 
-/** POST /api/bot/publish — post/refresh a giveaway embed on Discord (Tessera-style). */
+/** POST /api/bot/publish — post/refresh a giveaway embed on Discord. */
 export async function POST(req: Request) {
   let body: Record<string, unknown>;
   try {

@@ -111,6 +111,6 @@ export async function dispatchToBot(action: BotAction, body: Record<string, unkn
     mode: "demo",
     action,
     message:
-      "Demo mode: Discord bot is not connected (BOT_INTERNAL_URL / BOT_INTERNAL_SECRET or DATABASE_URL not set). Settings saved locally; the Tessera flow will run live once the bot is configured.",
+      "Demo mode: Discord bot is not connected (BOT_INTERNAL_URL / BOT_INTERNAL_SECRET or DATABASE_URL not set). Settings saved locally; live Discord posting will run once the bot is configured.",
   };
 }

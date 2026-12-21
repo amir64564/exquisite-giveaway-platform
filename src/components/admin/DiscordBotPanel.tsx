@@ -43,7 +43,7 @@ interface LogLine {
 }
 
 /**
- * Tessera-style Discord bot controls for CM / Admin:
+ * Discord bot controls for CM / Admin:
  * per-giveaway Discord channel, required role mode, multiplier mode, max ticket cap,
  * auto-draw toggle, and Post to Discord / Draw / Reroll actions.
  */
@@ -171,7 +171,7 @@ export function DiscordBotPanel() {
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-3">
         <div>
           <div className="flex items-center gap-2 font-pixel text-sm uppercase text-terracotta">
-            <Bot className="h-4 w-4" /> Discord Bot // Tessera-Style Live Post
+            <Bot className="h-4 w-4" /> Discord Bot // Live Channel Post
           </div>
           <p className="mt-1 text-[11px] text-muted-fg">
             Post a live giveaway embed to Discord with Enter / My Entries buttons. Members join right inside Discord.

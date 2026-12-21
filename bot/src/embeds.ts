@@ -1,4 +1,4 @@
-/** Exquisite-branded Tessera-style Discord embeds + interactive buttons. */
+/** Exquisite Discord giveaway embeds + interactive buttons. */
 import {
   ActionRowBuilder,
   ButtonBuilder,

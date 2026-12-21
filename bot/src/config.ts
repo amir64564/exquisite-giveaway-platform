@@ -1,4 +1,4 @@
-/** Environment configuration for the Exquisite Tessera-style Discord bot. */
+/** Environment configuration for the Exquisite Discord giveaway bot. */
 
 function intEnv(name: string, fallback: number): number {
   const v = process.env[name];

@@ -1,5 +1,5 @@
 /**
- * EXQUISITE Giveaway Platform — Tessera-style Discord Bot
+ * EXQUISITE Giveaway Platform — Discord Giveaway Bot
  *
  * Intents: Guilds, GuildMembers (privileged: enable "Server Members Intent"),
  * GuildMessages, GuildMessageReactions, GuildVoiceStates. No MessageContent needed.

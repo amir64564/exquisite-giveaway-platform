@@ -199,7 +199,7 @@ CREATE INDEX IF NOT EXISTS idx_audit_created ON audit_logs(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_users_access_role ON users(access_role);
 
 -- ============================================================================
--- 17+. TESSERA-STYLE DISCORD BOT EXTENSION (backward compatible, idempotent)
+-- 17+. DISCORD BOT EXTENSION (backward compatible, idempotent)
 -- Safe to re-run on existing databases. Existing tables/columns are untouched.
 -- ============================================================================
 

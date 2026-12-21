@@ -41,7 +41,7 @@ async function resolveChannel(client: Client, channelId: string | null): Promise
   return guildCh;
 }
 
-/** Post (or edit existing) Tessera-style embed for a giveaway. */
+/** Post (or edit existing) Discord giveaway embed for a giveaway. */
 export async function publishGiveaway(client: Client, giveawayId: string, channelId?: string | null) {
   const g = await getGiveaway(giveawayId);
   if (!g) throw new Error(`Giveaway not found: ${giveawayId}`);

@@ -1,0 +1,169 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --background: #090b08;
+  --foreground: #e6e7d9;
+  --card: #151913;
+  --surface: #10130f;
+  --border: #3a4136;
+  --muted: #20261d;
+  --muted-foreground: #9aa08e;
+  --primary: #d65723;
+  --alert: #ff6a3d;
+  --periwinkle: #4b5bab;
+}
+
+html {
+  scroll-behavior: smooth;
+  background-color: var(--background);
+  color: var(--foreground);
+}
+
+body {
+  background-color: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-jetbrains), ui-monospace, SFMono-Regular, monospace;
+  background-image: radial-gradient(rgba(230, 231, 217, 0.04) 1px, transparent 0);
+  background-size: 24px 24px;
+  min-height: 100vh;
+}
+
+/* Brutal editorial panel matching exquisites.es */
+.panel {
+  background: linear-gradient(180deg, rgba(21, 25, 19, 0.95) 0%, rgba(16, 19, 15, 0.92) 100%);
+  border: 1px solid var(--border);
+  box-shadow: inset 0 1px 0 rgba(230, 231, 217, 0.05);
+  backdrop-filter: blur(12px);
+}
+
+/* Flat brutal button with hard 3px hover-lift */
+.brutal-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  border: 1px solid #3a4136;
+  padding: 0.625rem 1.125rem;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  box-shadow: 3px 3px 0px 0px #000000;
+  transition: transform 120ms ease, box-shadow 120ms ease, background-color 120ms ease;
+}
+
+.brutal-btn:hover:not(:disabled) {
+  transform: translate(-2px, -2px);
+  box-shadow: 5px 5px 0px 0px #000000;
+}
+
+.brutal-btn:active:not(:disabled) {
+  transform: translate(1px, 1px);
+  box-shadow: 1px 1px 0px 0px #000000;
+}
+
+.brutal-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.brutal-btn-primary {
+  background-color: #d65723;
+  color: #090b08;
+  border-color: #ff6a3d;
+}
+
+.brutal-btn-primary:hover:not(:disabled) {
+  background-color: #ff6a3d;
+}
+
+.brutal-btn-cream {
+  background-color: #e6e7d9;
+  color: #090b08;
+  border-color: #e6e7d9;
+}
+
+.brutal-btn-cream:hover:not(:disabled) {
+  background-color: #f3ecd8;
+}
+
+.brutal-btn-ghost {
+  background-color: #151913;
+  color: #e6e7d9;
+  border-color: #3a4136;
+}
+
+.brutal-btn-ghost:hover:not(:disabled) {
+  background-color: #20261d;
+  border-color: #e6e7d9;
+}
+
+.pixel-art {
+  image-rendering: pixelated;
+}
+
+.section-eyebrow {
+  font-size: 0.75rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: #9aa08e;
+}
+
+@keyframes compas-float {
+  0%, 100% {
+    transform: translateY(0px) rotate(-1.5deg);
+  }
+  50% {
+    transform: translateY(-10px) rotate(2deg);
+  }
+}
+
+@keyframes compas-excited {
+  0%, 100% {
+    transform: translateY(0px) scale(1) rotate(0deg);
+  }
+  25% {
+    transform: translateY(-12px) scale(1.04) rotate(-4deg);
+  }
+  75% {
+    transform: translateY(-6px) scale(1.02) rotate(4deg);
+  }
+}
+
+@keyframes wing-flutter {
+  0%, 100% {
+    transform: scaleY(1);
+  }
+  50% {
+    transform: scaleY(0.84);
+  }
+}
+
+.animate-compas-float {
+  animation: compas-float 5.5s ease-in-out infinite;
+}
+
+.animate-compas-excited {
+  animation: compas-excited 1.8s ease-in-out infinite;
+}
+
+.animate-wing {
+  transform-origin: center;
+  animation: wing-flutter 0.9s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  .animate-compas-float,
+  .animate-compas-excited,
+  .animate-wing {
+    animation: none !important;
+  }
+  .brutal-btn {
+    transition: none;
+  }
+}

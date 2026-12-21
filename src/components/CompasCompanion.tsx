@@ -4,7 +4,7 @@ import React, { useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
 import { ChevronLeft, ChevronRight, Sparkles, X } from "lucide-react";
 import { useStore } from "@/lib/store";
-import { COMPAS_SQUAD, CompasPixelSprite, getCompasMeta } from "./CompasSquad";
+import { COMPAS_SQUAD, CompasArtwork, getCompasMeta } from "./CompasSquad";
 
 type SectionMood = "HERO" | "GIVEAWAYS" | "AUTOJOIN" | "WINNERS" | "PROFILE" | "CM" | "ADMIN";
 
@@ -74,11 +74,12 @@ export function CompasCompanion() {
   const { selectedCompasId, setSelectedCompasId, compasReaction } = useStore();
   const [isDesktopInteractive, setIsDesktopInteractive] = useState(false);
   const [mood, setMood] = useState<SectionMood>("HERO");
-  const [eyeOffset, setEyeOffset] = useState({ x: 0, y: 0 });
+  const [look, setLook] = useState({ x: 0, y: 0 });
   const [scrollRotate, setScrollRotate] = useState(0);
   const [quoteIdx, setQuoteIdx] = useState(0);
   const [bubbleOpen, setBubbleOpen] = useState(true);
   const [activeReactionText, setActiveReactionText] = useState<string | null>(null);
+  const [bounceKey, setBounceKey] = useState(0);
 
   const meta = getCompasMeta(selectedCompasId);
 
@@ -116,18 +117,18 @@ export function CompasCompanion() {
     };
   }, []);
 
-  // Desktop-only cursor eye-tracking + scroll rotation + section observer
+  // Desktop-only cursor tilt + scroll rotation + section observer
   useEffect(() => {
     if (!isDesktopInteractive) {
-      setEyeOffset({ x: 0, y: 0 });
+      setLook({ x: 0, y: 0 });
       setScrollRotate(0);
       return;
     }
 
     const onMove = (e: MouseEvent) => {
-      const nx = (e.clientX / window.innerWidth - 0.5) * 4;
-      const ny = (e.clientY / window.innerHeight - 0.5) * 3;
-      setEyeOffset({ x: nx, y: ny });
+      const nx = e.clientX / window.innerWidth - 0.5;
+      const ny = e.clientY / window.innerHeight - 0.5;
+      setLook({ x: nx, y: ny });
     };
 
     const onScroll = () => {
@@ -168,6 +169,13 @@ export function CompasCompanion() {
     setSelectedCompasId(next.id);
   };
 
+  const tiltStyle: React.CSSProperties | undefined = isDesktopInteractive
+    ? {
+        transform:
+          "perspective(420px) rotateX(" + (-look.y * 14).toFixed(2) + "deg) rotateY(" + (look.x * 18).toFixed(2) + "deg) translate3d(" + (look.x * 6).toFixed(2) + "px, " + (look.y * 4).toFixed(2) + "px, 0) rotate(" + scrollRotate.toFixed(2) + "deg)",
+      }
+    : undefined;
+
   return (
     <div className="fixed bottom-4 right-4 z-40 flex flex-col items-end gap-2">
       {bubbleOpen && (
@@ -193,7 +201,9 @@ export function CompasCompanion() {
             {displayQuote}
           </p>
           <div className="mt-2 flex items-center justify-between border-t border-border/60 pt-2 text-[10px] text-muted-fg">
-            <span className="font-semibold text-cream">{meta.name}</span>
+            <span className="font-semibold text-cream">
+              {meta.name} <span className="font-normal text-muted-fg">· {meta.tag}</span>
+            </span>
             <div className="flex items-center gap-1">
               <button
                 type="button"
@@ -221,35 +231,53 @@ export function CompasCompanion() {
         onClick={() => {
           setQuoteIdx((i) => i + 1);
           setBubbleOpen(true);
+          setBounceKey((k) => k + 1);
         }}
-        title={`${meta.name} — Click for a tip`}
-        className="group relative flex h-16 w-16 items-center justify-center rounded-md border bg-card/95 shadow-brutal transition-transform hover:scale-105 md:h-20 md:w-20"
+        title={meta.name + " — Click for a tip"}
+        className="group relative flex h-[76px] w-[76px] items-center justify-center overflow-visible rounded-md border bg-card/95 shadow-brutal transition-transform duration-200 ease-out hover:scale-105 md:h-24 md:w-24"
         style={{
           borderColor: meta.accent,
-          transform: isDesktopInteractive ? `rotate(${scrollRotate}deg)` : undefined,
+          boxShadow: "3px 3px 0 0 " + meta.accent + ", 0 0 26px " + meta.bgTint,
+          ...tiltStyle,
         }}
       >
-        <div
+        {/* Breathing glow behind the official art */}
+        <span
           className={
-            isDesktopInteractive
-              ? moodInfo.excited || activeReactionText
-                ? "animate-compas-excited"
-                : "animate-compas-float"
-              : ""
+            "pointer-events-none absolute inset-2 rounded-full blur-xl " +
+            (isDesktopInteractive ? "animate-compas-glow" : "opacity-60")
           }
+          style={{ backgroundColor: meta.glow }}
+          aria-hidden
+        />
+        <div
+          key={selectedCompasId}
+          className={"relative " + (isDesktopInteractive ? "animate-compas-switch" : "")}
         >
-          <CompasPixelSprite
-            characterId={selectedCompasId}
-            eyeOffset={eyeOffset}
-            animated={isDesktopInteractive}
-            className="h-14 w-14 md:h-16 md:w-16"
-          />
+          <div
+            key={bounceKey}
+            className={
+              isDesktopInteractive
+                ? bounceKey > 0
+                  ? "animate-compas-bounce"
+                  : moodInfo.excited || activeReactionText
+                    ? "animate-compas-excited"
+                    : "animate-compas-float"
+                : ""
+            }
+          >
+            <CompasArtwork
+              characterId={selectedCompasId}
+              cutout
+              className="h-[68px] w-[68px] drop-shadow-[0_6px_10px_rgba(0,0,0,0.7)] md:h-[88px] md:w-[88px]"
+            />
+          </div>
         </div>
         <span
           className="absolute -bottom-1.5 -left-1.5 rounded border border-bg px-1.5 py-0.5 text-[9px] font-bold uppercase text-bg"
           style={{ backgroundColor: meta.accent }}
         >
-          {meta.name.split("-")[0]}
+          {meta.shortLabel}
         </span>
       </button>
     </div>

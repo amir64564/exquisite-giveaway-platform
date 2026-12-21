@@ -202,6 +202,43 @@ body {
   animation: sparkle-burst 520ms ease-out forwards;
 }
 
+@keyframes compas-glow {
+  0%, 100% {
+    opacity: 0.45;
+    transform: scale(0.92);
+  }
+  50% {
+    opacity: 0.9;
+    transform: scale(1.08);
+  }
+}
+
+@keyframes compas-bounce {
+  0% {
+    transform: translateY(0) scale(1, 1);
+  }
+  30% {
+    transform: translateY(-18px) scale(0.96, 1.06);
+  }
+  55% {
+    transform: translateY(0) scale(1.06, 0.94);
+  }
+  75% {
+    transform: translateY(-7px) scale(0.99, 1.02);
+  }
+  100% {
+    transform: translateY(0) scale(1, 1);
+  }
+}
+
+.animate-compas-glow {
+  animation: compas-glow 3.6s ease-in-out infinite;
+}
+
+.animate-compas-bounce {
+  animation: compas-bounce 620ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
@@ -211,7 +248,9 @@ body {
   .animate-wing,
   .animate-antenna,
   .animate-compas-switch,
-  .animate-sparkle {
+  .animate-sparkle,
+  .animate-compas-glow,
+  .animate-compas-bounce {
     animation: none !important;
   }
   .brutal-btn {

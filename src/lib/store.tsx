@@ -269,10 +269,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     (id: CompasCharacterId) => {
       setState((s) => ({ ...s, selectedCompasId: id }));
       const names: Record<CompasCharacterId, string> = {
-        "pollen-01": "Pollen-01 online! Ready to farm raffles.",
-        "hive-07": "Hive-07 hovering in. Guardian mode synced.",
-        "mint-88": "Mint-88 locked in! Feeling lucky today.",
-        "atelier-x": "Atelier-X scanning roles & ticket weights.",
+        "pollen-01": "Compas #10000 online! Ready to farm raffles.",
+        "hive-07": "Compas #9997 hovering in. Trickster mode synced.",
+        "mint-88": "Compas #9955 locked in! Feeling lucky today.",
+        "atelier-x": "Compas #9878 scanning roles & ticket weights.",
       };
       triggerCompasReaction(names[id], "SWITCH");
     },

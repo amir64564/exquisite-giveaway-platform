@@ -169,7 +169,7 @@ export const totalWinners = (f: WizardForm) =>
   f.split ? activeTiers(f).reduce((sum, a) => sum + a.spots, 0) : f.spots;
 
 /** Turns the form into the giveaway record used by the store, the preview and the bot. */
-export function toGiveaway(f: WizardForm, storeRoles: DiscordRole[]): Giveaway {
+export function toGiveaway(f: WizardForm, storeRoles: DiscordRole[], serverName = "EXQUISITE"): Giveaway {
   const spots = f.everyoneWins ? 1 : Math.max(1, totalWinners(f));
   const tweet = f.tweetUrl.trim();
   const follows = f.follows.flatMap((h) => cleanHandle(h) ?? []);
@@ -219,7 +219,7 @@ export function toGiveaway(f: WizardForm, storeRoles: DiscordRole[]): Giveaway {
     pingRoleId: snowflake(f.pingRoleId),
     winnerChannelId: snowflake(f.winnerChannelId),
     advancedOptions: {
-      serverName: "EXQUISITE",
+      serverName,
       everyoneWins: f.everyoneWins,
       multipleAllocations: f.split && f.multipleAllocations,
       excludeTeam: f.excludeTeam,

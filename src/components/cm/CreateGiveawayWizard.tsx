@@ -77,7 +77,9 @@ export function CreateGiveawayWizard({ embedded = false }: { embedded?: boolean 
 
   const roleOptions: GuildRole[] = guild?.roles ?? PRESET_ROLES;
   const channels = guild?.channels ?? [];
-  const preview = toGiveaway(form, storeRoles);
+  const preview = toGiveaway(form, storeRoles, guild?.name);
+  // Roles still on a placeholder id once the server's list has loaded do not exist there.
+  const missingGate = guild ? form.gate.filter((r) => r.id.startsWith("preset-")).map((r) => r.name) : [];
   const pingRole = form.pingRoleId
     ? { id: form.pingRoleId, name: roleOptions.find((r) => r.id === form.pingRoleId)?.name ?? "role" }
     : undefined;
@@ -197,7 +199,7 @@ export function CreateGiveawayWizard({ embedded = false }: { embedded?: boolean 
       }
     }
     setCreating(true);
-    const { id: _id, slug: _slug, createdAt: _c, updatedAt: _u, ...input } = toGiveaway(form, storeRoles);
+    const { id: _id, slug: _slug, createdAt: _c, updatedAt: _u, ...input } = toGiveaway(form, storeRoles, guild?.name);
     const created = createGiveaway(input);
     let ok = true;
     let message = "Saved. It was not posted to Discord.";
@@ -487,6 +489,11 @@ export function CreateGiveawayWizard({ embedded = false }: { embedded?: boolean 
                     </p>
                   )}
                 </div>
+                {missingGate.length > 0 && (
+                  <p role="alert" className="text-[11px] text-alert">
+                    {missingGate.join(", ")}: not a role in {guild?.name}, so nobody could enter. Remove it or pick another.
+                  </p>
+                )}
                 <Field label="Gated role (required to enter)">
                   <div className="flex flex-wrap gap-2">
                     <button type="button" onClick={() => set({ gate: [] })} className={chipClass(form.gate.length === 0)}>

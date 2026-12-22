@@ -309,4 +309,18 @@ CREATE INDEX IF NOT EXISTS idx_giveaway_entries_giveaway ON giveaway_entries(giv
 CREATE INDEX IF NOT EXISTS idx_giveaway_entries_wallet ON giveaway_entries(wallet_address);
 CREATE INDEX IF NOT EXISTS idx_giveaway_winners_giveaway ON giveaway_winners(giveaway_id, is_active);
 CREATE INDEX IF NOT EXISTS idx_bot_jobs_pending ON bot_jobs(status, created_at);
+-- 22. Wizard fields: chain, allocations, X tasks, posting targets, advanced options.
+-- blockchain gets its default after the column is added so existing giveaways keep accepting any wallet.
+ALTER TABLE giveaways ADD COLUMN IF NOT EXISTS blockchain TEXT;
+ALTER TABLE giveaways ALTER COLUMN blockchain SET DEFAULT 'ETH';
+ALTER TABLE giveaways ADD COLUMN IF NOT EXISTS allocations JSONB NOT NULL DEFAULT '[]'::jsonb;
+ALTER TABLE giveaways ADD COLUMN IF NOT EXISTS x_requirements JSONB NOT NULL DEFAULT '{}'::jsonb;
+ALTER TABLE giveaways ADD COLUMN IF NOT EXISTS ping_role_id TEXT;
+ALTER TABLE giveaways ADD COLUMN IF NOT EXISTS winner_channel_id TEXT;
+ALTER TABLE giveaways ADD COLUMN IF NOT EXISTS advanced_options JSONB NOT NULL DEFAULT '{}'::jsonb;
+ALTER TABLE giveaways ADD COLUMN IF NOT EXISTS banner_url TEXT;
+ALTER TABLE giveaways ADD COLUMN IF NOT EXISTS image_url TEXT;
+ALTER TABLE giveaway_winners ADD COLUMN IF NOT EXISTS allocation TEXT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS extra_wallets JSONB NOT NULL DEFAULT '{}'::jsonb;
+
 CREATE INDEX IF NOT EXISTS idx_giveaways_autodraw ON giveaways(status, ends_at) WHERE auto_draw = TRUE;

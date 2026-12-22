@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import {
   CheckCircle2,
@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import type { Giveaway } from "@/lib/types";
 import { useStore } from "@/lib/store";
+import { needsDiscordEntry, winnersLabel } from "@/lib/giveawayConfig";
 import { calculateMemberTickets } from "@/lib/tickets";
 import { CountdownTimer } from "./CountdownTimer";
 import { GiveawayDetailModal } from "./GiveawayDetailModal";
@@ -40,6 +41,13 @@ export function GiveawayCard({ giveaway }: { giveaway: Giveaway }) {
   const [modalOpen, setModalOpen] = useState(false);
   const [verifying, setVerifying] = useState(false);
 
+  // "Copy URL" links open the matching giveaway.
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get("g") === giveaway.slug) setModalOpen(true);
+  }, [giveaway.slug]);
+
+  const hideEntries = giveaway.advancedOptions?.privateEntryList && currentUser?.accessRole !== "CM" && currentUser?.accessRole !== "ADMIN";
+
   const giveawayEntries = entries.filter((e) => e.giveawayId === giveaway.id);
   const totalTicketsInPool = giveawayEntries.reduce((s, e) => s + e.snapshotTickets, 0);
   const userEntry = currentUser
@@ -50,16 +58,17 @@ export function GiveawayCard({ giveaway }: { giveaway: Giveaway }) {
     ? calculateMemberTickets(currentUser, giveaway, roles)
     : null;
 
-  const mandatoryRoleObjs = giveaway.mandatoryRoleIds
-    .map((id) => roles.find((r) => r.id === id))
-    .filter((r): r is NonNullable<typeof r> => Boolean(r));
+  const mandatoryRoleObjs = giveaway.mandatoryRoleIds.map(
+    (id) => roles.find((r) => r.id === id) ?? { id, name: giveaway.roleNames?.[id] ?? id }
+  );
 
   const missingRoleIds = new Set(breakdown?.missingMandatoryRoles.map((r) => r.id) ?? []);
 
   let blockReason: string | null = null;
   if (currentUser) {
     if (currentUser.isBlacklisted) blockReason = "Account is blacklisted";
-    else if (!currentUser.inServer) blockReason = "Not in EXQUISITE Discord server";
+    else if (needsDiscordEntry(giveaway)) blockReason = "Enter in Discord";
+    else if (!currentUser.inServer && !giveaway.advancedOptions?.discordTasksOptional) blockReason = "Not in EXQUISITE Discord server";
     else if (!currentUser.walletAddress) blockReason = "Add public wallet in Profile";
     else if (breakdown && !breakdown.eligible)
       blockReason = `Missing role: ${breakdown.missingMandatoryRoles.map((r) => r.name).join(", ")}`;
@@ -132,7 +141,7 @@ export function GiveawayCard({ giveaway }: { giveaway: Giveaway }) {
           <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-y border-border/70 py-2.5 text-[11px] text-muted-fg">
             <span className="inline-flex items-center gap-1 text-cream">
               <Users className="h-3.5 w-3.5 text-terracotta" />
-              {giveawayEntries.length} entrants · {totalTicketsInPool} tix
+              {hideEntries ? "Private entry list" : `${giveawayEntries.length} entrants · ${totalTicketsInPool} tix`}
             </span>
             {giveaway.status === "LIVE" && (
               <CountdownTimer targetIso={giveaway.endsAt} labelPrefix="Ends" />
@@ -141,7 +150,7 @@ export function GiveawayCard({ giveaway }: { giveaway: Giveaway }) {
               <CountdownTimer targetIso={giveaway.startsAt} labelPrefix="Opens" />
             )}
             {(giveaway.status === "COMPLETED" || giveaway.status === "PAUSED") && (
-              <span className="font-mono text-[11px]">{giveaway.spots} spot(s)</span>
+              <span className="font-mono text-[11px]">Winners: {winnersLabel(giveaway)}</span>
             )}
           </div>
 
@@ -279,6 +288,8 @@ export function GiveawayCard({ giveaway }: { giveaway: Giveaway }) {
                   <Link href="/profile" className="brutal-btn brutal-btn-cream px-3 py-1.5 text-[11px]">
                     Add Wallet
                   </Link>
+                ) : needsDiscordEntry(giveaway) ? (
+                  <span className="rounded border border-amber/60 px-3 py-1.5 text-[11px] text-amber">Enter in Discord</span>
                 ) : (
                   <button
                     type="button"

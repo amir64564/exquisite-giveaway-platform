@@ -1,6 +1,8 @@
 "use client";
 
 import React, { useState } from "react";
+import Link from "next/link";
+import { CreateGiveawayWizard } from "./CreateGiveawayWizard";
 import {
   Briefcase,
   Check,
@@ -9,6 +11,7 @@ import {
   Download,
   Gift,
   Lock,
+  Plus,
   Trophy,
   Users,
 } from "lucide-react";
@@ -18,7 +21,7 @@ import { WinnerSelectionTab } from "@/components/admin/WinnerSelectionTab";
 import { downloadWinnersCsv, formatDiscordAnnouncement } from "@/lib/export";
 import type { WinnerStatus } from "@/lib/types";
 
-type CmSubTab = "GIVEAWAYS" | "INSPECTOR" | "WINNERS" | "DRAW";
+type CmSubTab = "CREATE" | "GIVEAWAYS" | "INSPECTOR" | "WINNERS" | "DRAW";
 
 export function CmOperationsView({ embeddedInAdmin = false }: { embeddedInAdmin?: boolean }) {
   const {
@@ -75,10 +78,15 @@ export function CmOperationsView({ embeddedInAdmin = false }: { embeddedInAdmin?
               wallets, and export collab lists. Admin-only platform settings stay locked.
             </p>
           </div>
+          <div className="flex flex-wrap items-center gap-3">
+          <Link href="/create" className="brutal-btn brutal-btn-primary text-xs">
+            <Plus className="h-4 w-4" /> Create Giveaway
+          </Link>
           <span className="inline-flex items-center gap-1.5 rounded border border-amber/60 bg-amber/15 px-3 py-1.5 text-xs font-bold uppercase text-amber">
             <Briefcase className="h-3.5 w-3.5" />
             {isAdmin ? "ADMIN VIEWING CM OPS" : "CM ACCESS"}
           </span>
+          </div>
         </div>
       )}
 
@@ -94,6 +102,17 @@ export function CmOperationsView({ embeddedInAdmin = false }: { embeddedInAdmin?
           }`}
         >
           <Gift className="h-3.5 w-3.5" /> Giveaways (Live / Edit)
+        </button>
+        <button
+          type="button"
+          onClick={() => setSubTab("CREATE")}
+          className={`inline-flex items-center gap-1.5 rounded border px-3 py-1.5 text-xs font-bold uppercase ${
+            subTab === "CREATE"
+              ? "border-amber bg-amber text-bg"
+              : "border-border bg-card text-muted-fg hover:text-cream"
+          }`}
+        >
+          <Plus className="h-3.5 w-3.5" /> Create
         </button>
         <button
           type="button"
@@ -133,7 +152,9 @@ export function CmOperationsView({ embeddedInAdmin = false }: { embeddedInAdmin?
       </div>
 
       {/* Tab Content */}
-      {subTab === "GIVEAWAYS" && <GiveawaysTab />}
+      {subTab === "GIVEAWAYS" && <GiveawaysTab showCreate={embeddedInAdmin} />}
+
+      {subTab === "CREATE" && <CreateGiveawayWizard embedded />}
 
       {subTab === "INSPECTOR" && (
         <div className="space-y-4">

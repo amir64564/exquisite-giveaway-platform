@@ -91,6 +91,19 @@ export function Navbar() {
                 </Link>
               )}
 
+              {isCmOrAdmin && (
+                <Link
+                  href="/create"
+                  className={`ml-1 rounded border px-2.5 py-1.5 text-[11px] font-bold uppercase tracking-wider ${
+                    pathname.startsWith("/create")
+                      ? "border-terracotta bg-muted text-cream"
+                      : "border-border text-muted-fg hover:text-cream"
+                  }`}
+                >
+                  Create
+                </Link>
+              )}
+
               {isAdmin && (
                 <Link
                   href="/admin"
@@ -216,6 +229,15 @@ export function Navbar() {
                   className="rounded border border-amber/60 bg-amber/15 px-3 py-2 text-xs font-bold uppercase text-amber"
                 >
                   CM PANEL
+                </Link>
+              )}
+              {isCmOrAdmin && (
+                <Link
+                  href="/create"
+                  onClick={() => setMobileMenu(false)}
+                  className="rounded border border-border/60 bg-card px-3 py-2 text-xs uppercase text-cream"
+                >
+                  Create Giveaway
                 </Link>
               )}
               {isAdmin && (

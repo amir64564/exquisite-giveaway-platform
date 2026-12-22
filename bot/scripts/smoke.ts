@@ -1,7 +1,9 @@
 /** Smoke tests for role gate / multiplier math, CSPRNG weighted draw, audit hash, wallet validation. */
 import assert from "node:assert/strict";
 import { evaluateMember, type TicketRules } from "../src/roles.js";
-import { computeAuditHash, weightedDrawWithoutReplacement } from "../src/draw.js";
+import { computeAuditHash, drawByAllocation, weightedDrawWithoutReplacement } from "../src/draw.js";
+import { renderGiveawayEmbed } from "../src/embeds.js";
+import type { GiveawayRow } from "../src/roles.js";
 import { validatePublicWallet, maskWallet } from "../src/wallet.js";
 
 let passed = 0;
@@ -123,5 +125,50 @@ test("rejects private key & seed phrase & garbage", () => {
   assert.equal(validatePublicWallet("0x123").valid, false);
 });
 test("mask", () => assert.equal(maskWallet("0x52908400098527886E0F7030069857D2E4169EE7"), "0x5290...9EE7"));
+
+console.log("wizard — allocations, chains, embed");
+const entrants = ["a", "b", "c", "d"].map((discordId) => ({ discordId, tickets: 1 }));
+const tiers = [{ label: "GTD", spots: 2 }, { label: "FCFS", spots: 2 }];
+test("tiers are labelled and nobody wins twice", () => {
+  const w = drawByAllocation(entrants, 4, tiers);
+  assert.deepEqual(w.map((x) => x.allocation), ["GTD", "GTD", "FCFS", "FCFS"]);
+  assert.equal(new Set(w.map((x) => x.discordId)).size, 4);
+});
+test("multiple allocations lets every tier draw from the full pool", () => {
+  assert.equal(drawByAllocation(entrants, 8, [{ label: "GTD", spots: 4 }, { label: "FCFS", spots: 4 }], { multipleAllocations: true }).length, 8);
+});
+test("everyone wins ignores spot count", () => {
+  assert.equal(drawByAllocation(entrants, 1, [], { everyoneWins: true }).length, 4);
+});
+test("chain-specific wallet validation", () => {
+  assert.equal(validatePublicWallet("bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq", "BTC").chain, "BTC");
+  assert.equal(validatePublicWallet("0x52908400098527886E0F7030069857D2E4169EE7", "SOL").valid, false);
+  assert.equal(validatePublicWallet("7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU", "EVM").valid, false);
+});
+test("embed checklist, winners and chain", () => {
+  const row = {
+    id: "00000000-0000-0000-0000-000000000000", title: "EXQUISITE X", description: "", prize_summary: "45 spots",
+    status: "LIVE", ends_at: new Date(Date.now() + 86400_000), spots: 45, allocations: [{ label: "GTD", spots: 15 }, { label: "FCFS", spots: 30 }],
+    blockchain: "ETH", auto_draw: true, external_id: "gw-test", banner_url: null, image_url: null,
+    advanced_options: { cmNote: "internal only" },
+    x_requirements: { followHandles: ["exquisite_exe"], tweetUrl: "https://x.com/exquisite_exe/status/123456", likeTweet: true, requireXAccount: true },
+  } as unknown as GiveawayRow;
+  const json = renderGiveawayEmbed(row, {
+    ...base,
+    requiredRoles: [{ roleId: "123456789012345678", name: "Nouvelle Vague" }],
+    roleMultipliers: [{ roleId: "223456789012345678", name: "EXE Coded", bonus: 3 }, { roleId: "role-x", name: "EXE", bonus: 1 }],
+  }, 7).toJSON();
+  assert.equal(json.description, [
+    "✅ Join **EXQUISITE**",
+    "✅ Have <@&123456789012345678> (1x) in **EXQUISITE**",
+    "✅ Bonus entries (stack): <@&223456789012345678> (+3), @EXE (+1)",
+    "✅ Follow [@exquisite_exe](https://x.com/exquisite_exe) on X",
+    "✅ Like [this tweet](https://x.com/exquisite_exe/status/123456)",
+    "✅ X / Twitter account required",
+  ].join("\n"));
+  assert.deepEqual(json.fields?.map((f) => f.name), ["RAFFLE END IN", "WINNERS", "BLOCKCHAIN", "ENTRIES"]);
+  assert.equal(json.fields?.[1].value, "45 (15 GTD · 30 FCFS)");
+  assert.ok(!JSON.stringify(json).includes("internal only"));
+});
 
 console.log(`\nAll ${passed} smoke tests passed.`);

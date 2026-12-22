@@ -58,6 +58,38 @@ export interface Member {
   activityHistory: ActivityEvent[];
 }
 
+export type Blockchain = "ETH" | "SOL" | "BTC" | "BASE";
+
+export interface Allocation {
+  label: string;
+  spots: number;
+}
+
+export interface XRequirements {
+  followHandles: string[];
+  tweetUrl?: string;
+  likeTweet?: boolean;
+  repostTweet?: boolean;
+  requireXAccount?: boolean;
+  blueVerified?: boolean;
+  minFollowers?: number;
+}
+
+export interface AdvancedOptions {
+  serverName?: string;
+  everyoneWins?: boolean;
+  multipleAllocations?: boolean;
+  excludeTeam?: boolean;
+  winnerRoleId?: string;
+  discordTasksOptional?: boolean;
+  cmNote?: string;
+  sendWinnerSheet?: boolean;
+  cmDiscordId?: string;
+  privateWinnerInfo?: string;
+  publicNote?: string;
+  privateEntryList?: boolean;
+}
+
 export interface Giveaway {
   id: string;
   slug: string;
@@ -76,6 +108,21 @@ export interface Giveaway {
   roleBonusOverrides: Record<string, number>;
   allowAutoJoin: boolean;
   preventDuplicateWinners: boolean;
+  // Wizard fields. Optional so saved and seeded giveaways keep working.
+  blockchain?: Blockchain;
+  allocations?: Allocation[];
+  xRequirements?: XRequirements;
+  requiredRoleMode?: "ALL" | "ANY";
+  multiplierMode?: "STACKING" | "HIGHEST_ONLY";
+  roleNames?: Record<string, string>;
+  postToDiscord?: boolean;
+  autoDraw?: boolean;
+  discordChannelId?: string;
+  pingRoleId?: string;
+  winnerChannelId?: string;
+  advancedOptions?: AdvancedOptions;
+  bannerUrl?: string;
+  imageUrl?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -125,6 +172,7 @@ export interface WinnerRecord {
   selectedAt: string;
   status: WinnerStatus;
   selectedBy: string;
+  allocation?: string;
 }
 
 export interface AuditLogEntry {

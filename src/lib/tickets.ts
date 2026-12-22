@@ -12,12 +12,23 @@ export function calculateMemberTickets(
   const roleMap = new Map(allRoles.map((r) => [r.id, r]));
   const memberRoleSet = new Set(member.roleIds);
 
-  const missingMandatoryRoles: DiscordRole[] = [];
-  for (const reqId of giveaway.mandatoryRoleIds) {
-    if (!memberRoleSet.has(reqId)) {
-      const role = roleMap.get(reqId);
-      if (role) missingMandatoryRoles.push(role);
-    }
+  // A required role that only exists on Discord must still gate entry, so it is never skipped.
+  let missingMandatoryRoles: DiscordRole[] = giveaway.mandatoryRoleIds
+    .filter((id) => !memberRoleSet.has(id))
+    .map(
+      (id) =>
+        roleMap.get(id) ?? {
+          id,
+          name: giveaway.roleNames?.[id] ?? id,
+          color: "#9aa08e",
+          ticketBonus: 0,
+          autoJoinEligible: false,
+          description: "",
+          memberCount: 0,
+        }
+    );
+  if (giveaway.requiredRoleMode === "ANY" && missingMandatoryRoles.length < giveaway.mandatoryRoleIds.length) {
+    missingMandatoryRoles = [];
   }
 
   const eligible = missingMandatoryRoles.length === 0;
@@ -33,6 +44,11 @@ export function calculateMemberTickets(
     if (bonus > 0) {
       roleBonuses.push({ role, bonus });
     }
+  }
+
+  if (giveaway.multiplierMode === "HIGHEST_ONLY" && roleBonuses.length > 1) {
+    roleBonuses.sort((a, b) => b.bonus - a.bonus);
+    roleBonuses.length = 1;
   }
 
   const bonusSum = roleBonuses.reduce((acc, item) => acc + item.bonus, 0);

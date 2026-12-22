@@ -18,6 +18,7 @@ import type {
   WinnerRecord,
   WinnerStatus,
 } from "./types";
+import { isTeam, needsDiscordEntry } from "./giveawayConfig";
 import {
   INITIAL_AUDIT_LOGS,
   INITIAL_DRAWS,
@@ -82,6 +83,7 @@ function runSweepOnState(
   const now = new Date().toISOString();
 
   for (const giveaway of targetGiveaways) {
+    if (needsDiscordEntry(giveaway)) continue;
     for (const member of state.members) {
       if (!member.autoJoinEnabled) continue;
       if (!member.inServer || member.isBlacklisted) continue;
@@ -531,8 +533,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       if (member.isBlacklisted) {
         return { ok: false, error: "Entry blocked: this account is blacklisted by an administrator." };
       }
-      if (!member.inServer) {
+      if (!member.inServer && !giveaway.advancedOptions?.discordTasksOptional) {
         return { ok: false, error: "Entry blocked: you are not verified in the EXQUISITE Discord server." };
+      }
+      if (needsDiscordEntry(giveaway)) {
+        return { ok: false, error: "Enter this one in Discord, where you can save the wallet it needs." };
       }
       if (state.settings.requireWalletBeforeEntry && !member.walletAddress) {
         return { ok: false, error: "Save your public wallet address in Profile before entering." };
@@ -591,7 +596,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       const created: Giveaway = {
         ...input,
         id: uid("gw"),
-        slug: slug || uid("raffle"),
+        slug: uid(slug || "raffle"),
         createdAt: now,
         updatedAt: now,
       };
@@ -864,7 +869,15 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           });
           continue;
         }
-        if (!member.inServer) {
+        if (giveaway.advancedOptions?.excludeTeam && isTeam(member)) {
+          disqualifiedReasons.push({
+            memberId: member.id,
+            discordUsername: member.discordUsername,
+            reason: "Team members cannot win this giveaway",
+          });
+          continue;
+        }
+        if (!member.inServer && !giveaway.advancedOptions?.discordTasksOptional) {
           disqualifiedReasons.push({
             memberId: member.id,
             discordUsername: member.discordUsername,
@@ -910,11 +923,24 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         };
       }
 
-      const selected = runWeightedDraw(
-        candidates.map((c) => ({ memberId: c.member.id, tickets: c.tickets })),
-        count,
-        giveaway.preventDuplicateWinners
-      );
+      const ticketPool = candidates.map((c) => ({ memberId: c.member.id, tickets: c.tickets }));
+      const options = giveaway.advancedOptions;
+      const tiers = giveaway.allocations?.filter((a) => a.spots > 0) ?? [];
+      let selected: { memberId: string; tickets: number; allocation?: string }[];
+      if (options?.everyoneWins) {
+        selected = runWeightedDraw(ticketPool, ticketPool.length);
+      } else if (tiers.length && count === giveaway.spots) {
+        let remaining = ticketPool;
+        selected = tiers.flatMap((tier) => {
+          const picked = runWeightedDraw(remaining, tier.spots);
+          if (!options?.multipleAllocations) {
+            remaining = remaining.filter((c) => !picked.some((p) => p.memberId === c.memberId));
+          }
+          return picked.map((p) => ({ ...p, allocation: tier.label }));
+        });
+      } else {
+        selected = runWeightedDraw(ticketPool, count, giveaway.preventDuplicateWinners);
+      }
 
       const now = new Date().toISOString();
       const actor = currentUser?.discordUsername ?? "admin";
@@ -940,6 +966,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           memberId: m.id,
           discordUsername: m.discordUsername,
           discordId: m.discordId,
+          allocation: sel.allocation,
           walletAddress: m.walletAddress ?? "Not set",
           totalTickets: sel.tickets,
           selectionMethod: "AUTOMATIC",

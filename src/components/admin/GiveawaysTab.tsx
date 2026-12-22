@@ -1,15 +1,17 @@
 "use client";
 
 import React, { useState } from "react";
-import { Edit3, Pause, Play, Plus, StopCircle, X } from "lucide-react";
+import Link from "next/link";
+import { Copy, Edit3, Link as LinkIcon, Pause, Play, Plus, StopCircle, X } from "lucide-react";
+import { winnersLabel } from "@/lib/giveawayConfig";
 import { useStore } from "@/lib/store";
 import type { Giveaway, GiveawayStatus } from "@/lib/types";
 import { DiscordBotPanel } from "@/components/admin/DiscordBotPanel";
 
-export function GiveawaysTab() {
+export function GiveawaysTab({ showCreate = true }: { showCreate?: boolean }) {
   const { giveaways, roles, entries, createGiveaway, updateGiveaway, setGiveawayStatus } = useStore();
   const [editing, setEditing] = useState<Giveaway | null>(null);
-  const [creating, setCreating] = useState(false);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
 
   const [form, setForm] = useState({
     title: "",
@@ -28,29 +30,7 @@ export function GiveawaysTab() {
     preventDuplicateWinners: true,
   });
 
-  const openCreate = () => {
-    setEditing(null);
-    setForm({
-      title: "",
-      partner: "Harto Atelier Partner",
-      collectionTag: "EXQUISITE // ETH",
-      description: "",
-      prizeSummary: "5× Allowlist Spots",
-      spots: 5,
-      status: "LIVE",
-      startsAt: new Date().toISOString().slice(0, 16),
-      endsAt: new Date(Date.now() + 3 * 86400_000).toISOString().slice(0, 16),
-      baseTickets: 1,
-      maxTicketsCap: "20",
-      mandatoryRoleIds: ["role-verified"],
-      allowAutoJoin: true,
-      preventDuplicateWinners: true,
-    });
-    setCreating(true);
-  };
-
   const openEdit = (g: Giveaway) => {
-    setCreating(false);
     setEditing(g);
     setForm({
       title: g.title,
@@ -101,12 +81,34 @@ export function GiveawaysTab() {
       preventDuplicateWinners: form.preventDuplicateWinners,
     };
 
-    if (editing) {
-      updateGiveaway(editing.id, payload);
-      setEditing(null);
-    } else {
-      createGiveaway(payload);
-      setCreating(false);
+    if (!editing) return;
+    // A manual spot change no longer matches the old allocation tiers.
+    const dropTiers = payload.spots !== editing.spots && editing.allocations?.length;
+    updateGiveaway(editing.id, dropTiers ? { ...payload, allocations: [] } : payload);
+    setEditing(null);
+  };
+
+  const duplicate = (g: Giveaway) => {
+    const { id: _id, slug: _slug, createdAt: _c, updatedAt: _u, ...copy } = g;
+    const duration = Math.max(3_600_000, new Date(g.endsAt).getTime() - new Date(g.startsAt).getTime());
+    // Paused so it can be checked before anyone enters.
+    createGiveaway({
+      ...copy,
+      title: `${g.title} (copy)`,
+      status: "PAUSED",
+      startsAt: new Date().toISOString(),
+      endsAt: new Date(Date.now() + duration).toISOString(),
+    });
+  };
+
+  const copyUrl = async (g: Giveaway) => {
+    const url = `${window.location.origin}/giveaways?g=${g.slug}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiedId(g.id);
+      window.setTimeout(() => setCopiedId(null), 2000);
+    } catch {
+      window.prompt("Copy this link", url);
     }
   };
 
@@ -116,26 +118,26 @@ export function GiveawaysTab() {
         <div>
           <h2 className="font-pixel text-lg uppercase text-cream">Giveaway Management</h2>
           <p className="text-xs text-muted-fg">
-            Create, edit live giveaways (dates, roles, tickets), pause, resume, or end drops.
+            Edit, duplicate, pause, resume or end giveaways.
           </p>
         </div>
-        <button type="button" onClick={openCreate} className="brutal-btn brutal-btn-primary">
-          <Plus className="h-4 w-4" /> New Giveaway
-        </button>
+        {showCreate && (
+          <Link href="/create" className="brutal-btn brutal-btn-primary">
+            <Plus className="h-4 w-4" /> Create Giveaway
+          </Link>
+        )}
       </div>
 
-      {(creating || editing) && (
+      {editing && (
         <form onSubmit={handleSubmit} className="panel rounded-md p-5 space-y-4">
           <div className="flex items-center justify-between border-b border-border pb-3">
             <div className="font-pixel text-sm uppercase text-terracotta">
-              {editing ? `Editing Live/Saved: ${editing.title}` : "Create New Giveaway"}
+              Editing: {editing.title}
             </div>
             <button
               type="button"
-              onClick={() => {
-                setCreating(false);
-                setEditing(null);
-              }}
+              aria-label="Close editor"
+              onClick={() => setEditing(null)}
               className="text-xs text-muted-fg hover:text-cream"
             >
               <X className="h-4 w-4" />
@@ -289,14 +291,11 @@ export function GiveawaysTab() {
 
           <div className="flex gap-2">
             <button type="submit" className="brutal-btn brutal-btn-primary">
-              {editing ? "Save Live Changes" : "Launch Giveaway"}
+              Save changes
             </button>
             <button
               type="button"
-              onClick={() => {
-                setCreating(false);
-                setEditing(null);
-              }}
+              onClick={() => setEditing(null)}
               className="brutal-btn brutal-btn-ghost"
             >
               Cancel
@@ -308,7 +307,7 @@ export function GiveawaysTab() {
       <DiscordBotPanel />
 
       <div className="panel overflow-x-auto rounded-md">
-        <table className="w-full text-left text-xs">
+        <table className="w-full min-w-[720px] text-left text-xs">
           <thead className="border-b border-border bg-surface text-[10px] uppercase tracking-wider text-muted-fg">
             <tr>
               <th className="px-4 py-3">Giveaway</th>
@@ -331,7 +330,7 @@ export function GiveawaysTab() {
                     </div>
                   </td>
                   <td className="px-4 py-3 font-bold text-lime">{g.status}</td>
-                  <td className="px-4 py-3 text-cream">{g.spots}</td>
+                  <td className="px-4 py-3 tabular-nums text-cream">{winnersLabel(g)}</td>
                   <td className="px-4 py-3 text-cream">{count}</td>
                   <td className="px-4 py-3 text-muted-fg">{g.allowAutoJoin ? "ON" : "OFF"}</td>
                   <td className="px-4 py-3">
@@ -342,6 +341,20 @@ export function GiveawaysTab() {
                         className="inline-flex items-center gap-1 rounded border border-border bg-surface px-2 py-1 text-[11px] text-cream hover:border-cream"
                       >
                         <Edit3 className="h-3 w-3" /> Edit
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => duplicate(g)}
+                        className="inline-flex items-center gap-1 rounded border border-border bg-surface px-2 py-1 text-[11px] text-cream hover:border-cream"
+                      >
+                        <Copy className="h-3 w-3" /> Duplicate
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => copyUrl(g)}
+                        className="inline-flex items-center gap-1 rounded border border-border bg-surface px-2 py-1 text-[11px] text-cream hover:border-cream"
+                      >
+                        <LinkIcon className="h-3 w-3" /> {copiedId === g.id ? "Copied" : "Copy URL"}
                       </button>
                       {g.status === "LIVE" ? (
                         <button

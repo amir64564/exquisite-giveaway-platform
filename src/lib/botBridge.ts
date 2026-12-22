@@ -44,7 +44,9 @@ async function callBot(action: BotAction, body: unknown): Promise<BridgeResult |
     });
     const json = (await res.json().catch(() => ({}))) as Record<string, unknown>;
     if (res.ok && json.ok !== false) {
-      return { ok: true, mode: "bot", action, message: "Dispatched to Discord bot instantly.", result: json };
+      const warnings = Array.isArray(json.warnings) ? json.warnings.join(" ") : "";
+      const message = `Dispatched to Discord bot instantly.${warnings ? ` Warning: ${warnings}` : ""}`;
+      return { ok: true, mode: "bot", action, message, result: json };
     }
     return {
       ok: false,
@@ -96,6 +98,31 @@ async function enqueue(action: BotAction, body: Record<string, unknown>): Promis
     }
   } catch (err) {
     console.warn("[bot-bridge] DB queue unavailable:", (err as Error).message);
+    return null;
+  }
+}
+
+export interface GuildMeta {
+  name: string;
+  channels: { id: string; name: string }[];
+  roles: { id: string; name: string }[];
+}
+
+/** Channels and roles of the configured server, or null when the bot can't be reached. */
+export async function fetchGuildMeta(): Promise<GuildMeta | null> {
+  const base = process.env.BOT_INTERNAL_URL;
+  const secret = process.env.BOT_INTERNAL_SECRET;
+  if (!base || !secret) return null;
+  try {
+    const res = await fetch(`${base.replace(/\/+$/, "")}/internal/guild-meta`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-bot-secret": secret },
+      body: "{}",
+      signal: AbortSignal.timeout(6000),
+      cache: "no-store",
+    });
+    return res.ok ? ((await res.json()) as GuildMeta) : null;
+  } catch {
     return null;
   }
 }

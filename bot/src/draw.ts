@@ -4,6 +4,7 @@
  */
 import { createHash, randomInt } from "node:crypto";
 import type { Guild } from "discord.js";
+import { config } from "./config.js";
 import { audit, pool, query, withTransaction } from "./db.js";
 import {
   evaluateMember,
@@ -72,6 +73,35 @@ export interface DrawWinner {
   discordUsername: string | null;
   walletAddress: string | null;
   tickets: number;
+  allocation?: string | null;
+}
+
+/**
+ * Picks winners and labels them by allocation tier.
+ * Without multiple allocations a user wins at most once across all tiers.
+ */
+export function drawByAllocation<T extends WeightedCandidate>(
+  candidates: T[],
+  spots: number,
+  allocations: { label: string; spots: number }[],
+  options: { everyoneWins?: boolean; multipleAllocations?: boolean } = {}
+): (T & { allocation: string | null })[] {
+  if (options.everyoneWins) {
+    return weightedDrawWithoutReplacement(candidates, candidates.length).map((c) => ({ ...c, allocation: null }));
+  }
+  const tiers = allocations.filter((a) => a.spots > 0);
+  if (!tiers.length) {
+    return weightedDrawWithoutReplacement(candidates, spots).map((c) => ({ ...c, allocation: null }));
+  }
+  let pool = [...candidates];
+  return tiers.flatMap((tier) => {
+    const picked = weightedDrawWithoutReplacement(pool, tier.spots);
+    if (!options.multipleAllocations) {
+      const won = new Set(picked.map((p) => p.discordId));
+      pool = pool.filter((c) => !won.has(c.discordId));
+    }
+    return picked.map((c) => ({ ...c, allocation: tier.label }));
+  });
 }
 
 export interface DrawOutcome {
@@ -180,9 +210,15 @@ export async function runGiveawayDraw(
     throw new Error("This giveaway already has winners. Use reroll to replace them.");
   }
 
-  const candidates = eligible.filter((c) => !previousIds.has(c.discordId));
+  const options = g.advanced_options ?? {};
+  const teamIds = new Set<string>();
+  if (options.excludeTeam) {
+    const team = await query<{ discord_id: string }>("SELECT discord_id FROM users WHERE access_role IN ('CM', 'ADMIN')");
+    for (const id of [...team.map((t) => t.discord_id), ...config.adminDiscordIds]) teamIds.add(id);
+  }
+  const candidates = eligible.filter((c) => !previousIds.has(c.discordId) && !teamIds.has(c.discordId));
   const count = Math.max(1, opts.winnerCount ?? g.spots);
-  const picked = weightedDrawWithoutReplacement(candidates, count);
+  const picked = drawByAllocation(candidates, count, opts.winnerCount ? [] : g.allocations ?? [], options);
   const drawnAt = new Date().toISOString();
   const auditHash = computeAuditHash(g.id, candidates, drawnAt, picked.map((p) => p.discordId));
 
@@ -210,9 +246,9 @@ export async function runGiveawayDraw(
     );
     for (const w of picked) {
       await client.query(
-        `INSERT INTO giveaway_winners (giveaway_id, draw_id, discord_id, discord_username, wallet_address, tickets_at_draw, selection_mode, audit_hash)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-        [g.id, draw.rows[0].id, w.discordId, w.username, w.wallet, w.tickets, opts.mode, auditHash]
+        `INSERT INTO giveaway_winners (giveaway_id, draw_id, discord_id, discord_username, wallet_address, tickets_at_draw, selection_mode, audit_hash, allocation)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+        [g.id, draw.rows[0].id, w.discordId, w.username, w.wallet, w.tickets, opts.mode, auditHash, w.allocation]
       );
     }
     await client.query(
@@ -227,7 +263,7 @@ export async function runGiveawayDraw(
     giveawayId: g.id,
     giveawayTitle: g.title,
     mode: opts.mode,
-    winners: picked.map((p) => ({ discordId: p.discordId, discordUsername: p.username, walletAddress: p.wallet, tickets: p.tickets })),
+    winners: picked.map((p) => ({ discordId: p.discordId, discordUsername: p.username, walletAddress: p.wallet, tickets: p.tickets, allocation: p.allocation })),
     eligibleCount: candidates.length,
     totalTicketPool: candidates.reduce((s, c) => s + c.tickets, 0),
     disqualified,

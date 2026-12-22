@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   Check,
   Copy,
@@ -37,6 +37,12 @@ export function WinnerSelectionTab() {
   const [copied, setCopied] = useState(false);
 
   const giveaway = giveaways.find((g) => g.id === selectedGiveawayId) ?? giveaways[0];
+
+  // Allocation tiers are only labelled when the draw fills every spot.
+  const tierSpots = giveaway?.allocations?.length ? giveaway.spots : null;
+  useEffect(() => {
+    if (tierSpots) setDrawCount(tierSpots);
+  }, [giveaway?.id, tierSpots]);
 
   const giveawayEntries = giveaway
     ? entries.filter((e) => e.giveawayId === giveaway.id)

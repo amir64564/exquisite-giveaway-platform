@@ -141,6 +141,44 @@ export interface GiveawayRow {
   required_roles: RoleRef[];
   role_multipliers: RoleMultiplier[];
   drawn_at: Date | null;
+  blockchain: string | null;
+  allocations: Allocation[] | null;
+  x_requirements: XRequirements | null;
+  ping_role_id: string | null;
+  winner_channel_id: string | null;
+  advanced_options: AdvancedOptions | null;
+  banner_url: string | null;
+  image_url: string | null;
+}
+
+export interface Allocation {
+  label: string;
+  spots: number;
+}
+
+export interface XRequirements {
+  followHandles?: string[];
+  tweetUrl?: string;
+  likeTweet?: boolean;
+  repostTweet?: boolean;
+  requireXAccount?: boolean;
+  blueVerified?: boolean;
+  minFollowers?: number;
+}
+
+export interface AdvancedOptions {
+  serverName?: string;
+  everyoneWins?: boolean;
+  multipleAllocations?: boolean;
+  excludeTeam?: boolean;
+  winnerRoleId?: string;
+  discordTasksOptional?: boolean;
+  cmNote?: string;
+  sendWinnerSheet?: boolean;
+  cmDiscordId?: string;
+  privateWinnerInfo?: string;
+  publicNote?: string;
+  privateEntryList?: boolean;
 }
 
 export async function getGiveaway(idOrExternal: string): Promise<GiveawayRow | null> {

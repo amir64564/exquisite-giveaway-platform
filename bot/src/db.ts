@@ -1,7 +1,7 @@
 /** PostgreSQL pool + typed query helpers + giveaway upsert shared by HTTP + job queue. */
 import pg from "pg";
 import { config } from "./config.js";
-import type { MultiplierMode, RequiredRoleMode, RoleMultiplier, RoleRef } from "./roles.js";
+import type { AdvancedOptions, Allocation, MultiplierMode, RequiredRoleMode, RoleMultiplier, RoleRef, XRequirements } from "./roles.js";
 
 export const pool = new pg.Pool({ connectionString: config.databaseUrl, max: 10 });
 
@@ -54,6 +54,37 @@ export interface GiveawayUpsertInput {
   drawMode?: "AUTOMATIC" | "MANUAL";
   requiredRoles?: RoleRef[];
   roleMultipliers?: RoleMultiplier[];
+  blockchain?: string;
+  allocations?: Allocation[];
+  xRequirements?: XRequirements;
+  pingRoleId?: string | null;
+  winnerChannelId?: string | null;
+  advancedOptions?: AdvancedOptions;
+  bannerUrl?: string | null;
+  imageUrl?: string | null;
+}
+
+/** Wizard columns. Only the fields present on the input are written, so older payloads leave them untouched. */
+async function saveExtras(id: string, input: GiveawayUpsertInput) {
+  const columns: [keyof GiveawayUpsertInput, string][] = [
+    ["blockchain", "blockchain"],
+    ["allocations", "allocations"],
+    ["xRequirements", "x_requirements"],
+    ["pingRoleId", "ping_role_id"],
+    ["winnerChannelId", "winner_channel_id"],
+    ["advancedOptions", "advanced_options"],
+    ["bannerUrl", "banner_url"],
+    ["imageUrl", "image_url"],
+  ];
+  const set: string[] = [];
+  const values: unknown[] = [id];
+  for (const [key, column] of columns) {
+    const value = input[key];
+    if (value === undefined) continue;
+    values.push(value !== null && typeof value === "object" ? JSON.stringify(value) : value);
+    set.push(`${column} = $${values.length}`);
+  }
+  if (set.length) await pool.query(`UPDATE giveaways SET ${set.join(", ")} WHERE id = $1`, values);
 }
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -75,7 +106,7 @@ export async function upsertGiveaway(input: GiveawayUpsertInput): Promise<string
     `SELECT id FROM giveaways
       WHERE ($1::uuid IS NOT NULL AND id = $1::uuid)
          OR ($2::text IS NOT NULL AND external_id = $2::text)
-         OR slug = $3
+         OR (slug = $3 AND (external_id IS NULL OR $2::text IS NULL))
       LIMIT 1`,
     [uuid, ext, slug]
   );
@@ -137,8 +168,11 @@ export async function upsertGiveaway(input: GiveawayUpsertInput): Promise<string
         has("maxTickets"),
       ]
     );
+    await saveExtras(existing[0].id, input);
     return existing[0].id;
   }
+
+  const taken = await query("SELECT 1 FROM giveaways WHERE slug = $1", [slug]);
 
   const rows = await query<{ id: string }>(
     `INSERT INTO giveaways
@@ -149,7 +183,7 @@ export async function upsertGiveaway(input: GiveawayUpsertInput): Promise<string
      RETURNING id`,
     [
       ext,
-      slug,
+      taken.length ? `${slug}-${Date.now().toString(36)}` : slug,
       input.title,
       input.partner ?? "EXQUISITE",
       input.description ?? "",
@@ -171,6 +205,7 @@ export async function upsertGiveaway(input: GiveawayUpsertInput): Promise<string
       roleMultipliers,
     ]
   );
+  await saveExtras(rows[0].id, input);
   return rows[0].id;
 }
 

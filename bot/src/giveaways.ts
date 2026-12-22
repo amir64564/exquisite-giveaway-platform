@@ -4,12 +4,14 @@ import {
   type Client,
   type Guild,
   type GuildTextBasedChannel,
+  AttachmentBuilder,
   PermissionFlagsBits,
 } from "discord.js";
 import { config } from "./config.js";
 import { audit, pool, query, type GiveawayUpsertInput, upsertGiveaway } from "./db.js";
 import { runGiveawayDraw, type DrawOutcome } from "./draw.js";
-import { buildGiveawayButtons, buildGiveawayEmbed, buildWinnerEmbed } from "./embeds.js";
+import { buildGiveawayButtons, buildGiveawayEmbed, buildWinnerEmbed, embedFiles } from "./embeds.js";
+import { chainFor, type WalletChain } from "./wallet.js";
 import {
   evaluateMember,
   fetchLiveMember,
@@ -31,6 +33,7 @@ async function resolveChannel(client: Client, channelId: string | null): Promise
   const ch = await client.channels.fetch(id);
   if (!ch || !ch.isTextBased() || ch.type === ChannelType.DM) throw new Error(`Channel ${id} is not a guild text channel.`);
   const guildCh = ch as GuildTextBasedChannel;
+  if (guildCh.guild.id !== config.guildId) throw new Error(`Channel ${id} is not in the configured server.`);
   const me = guildCh.guild.members.me;
   if (me) {
     const perms = guildCh.permissionsFor(me);
@@ -47,20 +50,27 @@ export async function publishGiveaway(client: Client, giveawayId: string, channe
   if (!g) throw new Error(`Giveaway not found: ${giveawayId}`);
   const channel = await resolveChannel(client, channelId ?? g.discord_channel_id);
   const payload = { embeds: [await buildGiveawayEmbed(g)], components: buildGiveawayButtons(g) };
+  const files = embedFiles(g).map((f) => new AttachmentBuilder(f.data, { name: f.name }));
+  const ping = g.ping_role_id && /^\d{15,22}$/.test(g.ping_role_id) && g.ping_role_id !== config.guildId ? g.ping_role_id : null;
 
   let messageId = g.discord_message_id;
   let edited = false;
   if (messageId && g.discord_channel_id === channel.id) {
     try {
       const msg = await channel.messages.fetch(messageId);
-      await msg.edit(payload);
+      await msg.edit({ ...payload, files, attachments: [] });
       edited = true;
     } catch {
       messageId = null;
     }
   }
   if (!edited) {
-    const msg = await channel.send(payload);
+    const msg = await channel.send({
+      ...payload,
+      files,
+      content: ping ? `<@&${ping}>` : undefined,
+      allowedMentions: { roles: ping ? [ping] : [] },
+    });
     messageId = msg.id;
   }
   await pool.query(
@@ -105,11 +115,8 @@ export async function checkEntry(client: Client, giveawayId: string, discordId: 
     { inGuild: !!member, isBlacklisted: blacklisted, roleIds: member ? memberRoleIds(member) : [] },
     rules
   );
-  const w = await query<{ public_wallet_address: string | null }>(
-    "SELECT public_wallet_address FROM users WHERE discord_id = $1",
-    [discordId]
-  );
-  return { giveaway: g, evaluation, wallet: w[0]?.public_wallet_address ?? null, username: member?.user.username ?? username };
+  const wallet = await walletForChain(discordId, chainFor(g.blockchain));
+  return { giveaway: g, evaluation, wallet, username: member?.user.username ?? username };
 }
 
 export function giveawayOpenForEntry(g: GiveawayRow): string | null {
@@ -130,18 +137,49 @@ export async function ensureUser(discordId: string, username: string) {
 /** Returns the discord_id of another user already using this wallet, if any. */
 export async function walletOwnerOtherThan(wallet: string, discordId: string): Promise<string | null> {
   const rows = await query<{ discord_id: string }>(
-    "SELECT discord_id FROM users WHERE LOWER(public_wallet_address) = LOWER($1) AND discord_id <> $2 LIMIT 1",
+    `SELECT discord_id FROM users
+      WHERE discord_id <> $2
+        AND (LOWER(public_wallet_address) = LOWER($1)
+             OR EXISTS (SELECT 1 FROM jsonb_each_text(extra_wallets) e WHERE LOWER(e.value) = LOWER($1)))
+      LIMIT 1`,
     [wallet, discordId]
   );
   return rows[0]?.discord_id ?? null;
 }
 
-export async function saveUserWallet(discordId: string, username: string, wallet: string, chain: string) {
-  await ensureUser(discordId, username);
-  await pool.query(
-    "UPDATE users SET public_wallet_address = $2, wallet_chain = $3, wallet_saved_at = COALESCE(wallet_saved_at, NOW()), updated_at = NOW() WHERE discord_id = $1",
-    [discordId, wallet, chain]
+/** The saved public address of the given family (null = the primary wallet). */
+export async function walletForChain(discordId: string, chain: WalletChain | null): Promise<string | null> {
+  const rows = await query<{ public_wallet_address: string | null; extra_wallets: Record<string, string> | null }>(
+    "SELECT public_wallet_address, extra_wallets FROM users WHERE discord_id = $1",
+    [discordId]
   );
+  const primary = rows[0]?.public_wallet_address ?? null;
+  const extra = rows[0]?.extra_wallets ?? {};
+  if (!chain) return primary;
+  const primaryKind = primary ? (primary.startsWith("0x") ? "EVM" : "SOL") : null;
+  return primaryKind === chain ? primary : extra[chain] ?? null;
+}
+
+/** The first EVM/Solana wallet stays primary; other chains are kept alongside it. */
+export async function saveUserWallet(discordId: string, username: string, wallet: string, chain: WalletChain) {
+  await ensureUser(discordId, username);
+  const current = await query<{ public_wallet_address: string | null }>(
+    "SELECT public_wallet_address FROM users WHERE discord_id = $1",
+    [discordId]
+  );
+  const primary = current[0]?.public_wallet_address ?? null;
+  const asPrimary = chain !== "BTC" && (!primary || (primary.startsWith("0x") ? "EVM" : "SOL") === chain);
+  if (asPrimary) {
+    await pool.query(
+      "UPDATE users SET public_wallet_address = $2, wallet_chain = $3, wallet_saved_at = COALESCE(wallet_saved_at, NOW()), updated_at = NOW() WHERE discord_id = $1",
+      [discordId, wallet, chain]
+    );
+  } else {
+    await pool.query(
+      "UPDATE users SET extra_wallets = extra_wallets || jsonb_build_object($2::text, $3::text), updated_at = NOW() WHERE discord_id = $1",
+      [discordId, chain, wallet]
+    );
+  }
 }
 
 /** Create or refresh an entry. Unique (giveaway_id, discord_id) prevents duplicates across Discord/Website/Auto-Join. */
@@ -212,10 +250,10 @@ export async function autoJoinSweep(client: Client, giveawayId: string): Promise
   const g = await getGiveaway(giveawayId);
   if (!g || !g.allow_auto_join || giveawayOpenForEntry(g)) return 0;
   const rules = await loadTicketRules(g);
-  const candidates = await query<{ discord_id: string; discord_username: string; public_wallet_address: string }>(
-    `SELECT u.discord_id, u.discord_username, u.public_wallet_address
+  const candidates = await query<{ discord_id: string; discord_username: string }>(
+    `SELECT u.discord_id, u.discord_username
        FROM users u
-      WHERE u.auto_join_enabled = TRUE AND u.is_blacklisted = FALSE AND u.public_wallet_address IS NOT NULL
+      WHERE u.auto_join_enabled = TRUE AND u.is_blacklisted = FALSE
         AND NOT EXISTS (SELECT 1 FROM giveaway_entries ge WHERE ge.giveaway_id = $1 AND ge.discord_id = u.discord_id)`,
     [g.id]
   );
@@ -227,7 +265,9 @@ export async function autoJoinSweep(client: Client, giveawayId: string): Promise
     if (!member) continue;
     const ev = evaluateMember({ inGuild: true, isBlacklisted: false, roleIds: memberRoleIds(member) }, rules);
     if (!ev.eligible) continue;
-    const res = await upsertEntry(g, c.discord_id, member.user.username, c.public_wallet_address, ev, "AUTO_JOIN");
+    const wallet = await walletForChain(c.discord_id, chainFor(g.blockchain));
+    if (!wallet) continue;
+    const res = await upsertEntry(g, c.discord_id, member.user.username, wallet, ev, "AUTO_JOIN");
     if (res.created) added++;
   }
   if (added > 0) await audit("bot", "AUTO_JOIN_SWEEP", g.title, `${added} member(s) auto-enrolled`);
@@ -240,25 +280,107 @@ export async function handlePublish(client: Client, input: GiveawayUpsertInput &
   const posted = await publishGiveaway(client, id, input.channelId ?? input.discordChannelId ?? null);
   const autoJoined = await autoJoinSweep(client, id);
   if (autoJoined > 0) await refreshGiveawayMessage(client, id);
-  return { ...posted, autoJoined };
+  return { ...posted, autoJoined, warnings: await unresolvedRoleWarnings(id) };
+}
+
+/** Required roles that don't match a role in the server would lock everyone out. */
+async function unresolvedRoleWarnings(giveawayId: string): Promise<string[]> {
+  const g = await getGiveaway(giveawayId);
+  if (!g) return [];
+  const rules = await loadTicketRules(g);
+  return rules.requiredRoles
+    .filter((r) => !/^\d{15,22}$/.test(r.roleId))
+    .map((r) => `Required role "${r.name}" was not found in the server, so nobody can meet it.`);
 }
 
 export async function announceOutcome(client: Client, outcome: DrawOutcome) {
   const g = await getGiveaway(outcome.giveawayId);
   if (!g) return;
   await refreshGiveawayMessage(client, g.id);
-  if (!g.discord_channel_id) return;
+  await runWinnerActions(client, g, outcome);
+  const channelId = g.winner_channel_id || g.discord_channel_id;
+  if (!channelId) return;
   try {
-    const channel = await resolveChannel(client, g.discord_channel_id);
-    const mentions = outcome.winners.map((w) => `<@${w.discordId}>`).join(" ");
+    const channel = await resolveChannel(client, channelId);
+    const ids = [...new Set(outcome.winners.map((w) => w.discordId))];
+    // Discord caps a message at 2000 characters and 100 explicit mentions, so large draws are split.
+    const chunks: string[][] = [];
+    for (let i = 0; i < ids.length; i += 70) chunks.push(ids.slice(i, i + 70));
+    const mention = (list: string[]) => list.map((id) => `<@${id}>`).join(" ");
     await channel.send({
-      content: mentions ? `🏆 Congratulations ${mentions}!` : undefined,
+      content: chunks[0] ? `🏆 Congratulations ${mention(chunks[0])}` : undefined,
       embeds: [buildWinnerEmbed(g, outcome)],
-      allowedMentions: { users: outcome.winners.map((w) => w.discordId) },
+      allowedMentions: { users: chunks[0] ?? [] },
     });
+    for (const chunk of chunks.slice(1)) {
+      await channel.send({ content: mention(chunk), allowedMentions: { users: chunk } });
+    }
     await pool.query("UPDATE giveaway_winners SET announced_at = NOW() WHERE giveaway_id = $1 AND is_active = TRUE", [g.id]);
   } catch (err) {
     console.error("[exquisite-bot] winner announcement failed:", err);
+  }
+}
+
+/** Advanced options that act on winners. A failure here never undoes the draw. */
+async function runWinnerActions(client: Client, g: GiveawayRow, outcome: DrawOutcome) {
+  const options = g.advanced_options ?? {};
+  const ids = [...new Set(outcome.winners.map((w) => w.discordId))];
+  const skip = (what: string) => (err: unknown) => console.warn(`[exquisite-bot] ${what} skipped:`, (err as Error).message);
+
+  if (options.winnerRoleId && ids.length) {
+    try {
+      const guild = await getGuild(client);
+      const role = await guild.roles.fetch(options.winnerRoleId);
+      const powerful = [
+        PermissionFlagsBits.Administrator,
+        PermissionFlagsBits.ManageGuild,
+        PermissionFlagsBits.ManageRoles,
+        PermissionFlagsBits.ManageChannels,
+        PermissionFlagsBits.BanMembers,
+        PermissionFlagsBits.KickMembers,
+      ];
+      if (!role || !role.editable || powerful.some((p) => role.permissions.has(p))) {
+        throw new Error("role missing, above the bot, or has moderator permissions");
+      }
+      for (const id of ids) {
+        const member = await fetchLiveMember(guild, id);
+        await member?.roles.add(role).catch(skip(`winner role for ${id}`));
+      }
+    } catch (err) {
+      skip("winner role")(err);
+    }
+  }
+
+  if (options.privateWinnerInfo) {
+    for (const id of ids) {
+      await client.users
+        .send(id, { content: `You won **${g.title}**.\n${options.privateWinnerInfo}`.slice(0, 2000), allowedMentions: { parse: [] } })
+        .catch(skip(`private info for ${id}`));
+    }
+  }
+
+  if (options.sendWinnerSheet && options.cmDiscordId) {
+    try {
+      // The sheet holds wallet addresses, so it only ever goes to a team account.
+      const team = await query(
+        "SELECT 1 FROM users WHERE discord_id = $1 AND access_role IN ('CM', 'ADMIN')",
+        [options.cmDiscordId]
+      );
+      if (!config.adminDiscordIds.includes(options.cmDiscordId) && !team.length) {
+        throw new Error("recipient is not a CM or Admin");
+      }
+      const cell = (v: unknown) => `"${String(v ?? "").replace(/^[=+\-@]/, "'$&").replace(/"/g, '""')}"`;
+      const rows = outcome.winners.map((w) =>
+        [w.discordUsername, w.discordId, w.walletAddress, w.allocation, w.tickets].map(cell).join(",")
+      );
+      const csv = ["Discord Username,Discord ID,Wallet,Allocation,Tickets", ...rows].join("\n");
+      await client.users.send(options.cmDiscordId, {
+        content: `Winner sheet for **${g.title}**`,
+        files: [new AttachmentBuilder(Buffer.from(csv), { name: "winners.csv" })],
+      });
+    } catch (err) {
+      skip("winner sheet")(err);
+    }
   }
 }
 

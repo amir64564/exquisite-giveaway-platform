@@ -3,6 +3,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { Bot, Dices, RefreshCw, Repeat, Send } from "lucide-react";
 import { useStore } from "@/lib/store";
+import { buildBotPayload } from "@/lib/giveawayConfig";
 
 type RequiredRoleMode = "ALL" | "ANY";
 type MultiplierMode = "STACKING" | "HIGHEST_ONLY";
@@ -76,12 +77,19 @@ export function DiscordBotPanel() {
     () => giveaways.find((g) => g.id === selectedId) ?? giveaways[0],
     [giveaways, selectedId]
   );
+  // Values chosen when the giveaway was created are the defaults; edits here override them.
   const settings: DiscordSettings = {
     ...DEFAULTS,
-    ...(giveaway ? all[giveaway.id] ?? {} : {}),
-    ...(giveaway && !(all[giveaway.id]?.maxTickets) && giveaway.maxTicketsCap !== null && !all[giveaway.id]
-      ? { maxTickets: String(giveaway.maxTicketsCap) }
+    ...(giveaway
+      ? {
+          channelId: giveaway.discordChannelId ?? "",
+          requiredRoleMode: giveaway.requiredRoleMode ?? "ALL",
+          multiplierMode: giveaway.multiplierMode ?? "STACKING",
+          maxTickets: giveaway.maxTicketsCap === null ? "" : String(giveaway.maxTicketsCap),
+          autoDraw: giveaway.autoDraw ?? true,
+        }
       : {}),
+    ...(giveaway ? all[giveaway.id] ?? {} : {}),
   };
 
   const update = (patch: Partial<DiscordSettings>) => {
@@ -100,37 +108,19 @@ export function DiscordBotPanel() {
 
   const buildPayload = () => {
     if (!giveaway) return null;
-    const roleMap = new Map(roles.map((r) => [r.id, r]));
     const cap = settings.maxTickets.trim() === "" ? null : Math.max(1, Number(settings.maxTickets));
-    return {
-      id: giveaway.id,
-      slug: giveaway.slug,
-      title: giveaway.title,
-      partner: giveaway.partner,
-      description: giveaway.description,
-      prizeSummary: giveaway.prizeSummary,
-      spots: giveaway.spots,
-      spotType: settings.spotType,
-      status: giveaway.status,
-      startsAt: giveaway.startsAt,
-      endsAt: giveaway.endsAt,
-      baseTickets: giveaway.baseTickets,
-      maxTickets: cap,
-      allowAutoJoin: giveaway.allowAutoJoin,
-      discordChannelId: settings.channelId.trim() || null,
-      requiredRoleMode: settings.requiredRoleMode,
-      multiplierMode: settings.multiplierMode,
-      autoDraw: settings.autoDraw,
-      drawMode: settings.autoDraw ? "AUTOMATIC" : "MANUAL",
-      requiredRoles: giveaway.mandatoryRoleIds.map((id) => ({ roleId: id, name: roleMap.get(id)?.name ?? id })),
-      roleMultipliers: roles
-        .map((r) => ({
-          roleId: r.id,
-          name: r.name,
-          bonus: giveaway.roleBonusOverrides[r.id] !== undefined ? giveaway.roleBonusOverrides[r.id] : r.ticketBonus,
-        }))
-        .filter((m) => m.bonus > 0),
-    };
+    const payload = buildBotPayload(
+      {
+        ...giveaway,
+        maxTicketsCap: cap,
+        discordChannelId: settings.channelId.trim(),
+        requiredRoleMode: settings.requiredRoleMode,
+        multiplierMode: settings.multiplierMode,
+        autoDraw: settings.autoDraw,
+      },
+      roles
+    );
+    return giveaway.blockchain ? payload : { ...payload, spotType: settings.spotType };
   };
 
   const call = async (kind: "publish" | "update" | "draw" | "reroll") => {

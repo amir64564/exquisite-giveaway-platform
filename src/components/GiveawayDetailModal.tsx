@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import type { Giveaway } from "@/lib/types";
 import { useStore } from "@/lib/store";
+import { needsDiscordEntry, winnersLabel } from "@/lib/giveawayConfig";
 import { calculateMemberTickets } from "@/lib/tickets";
 import { shortAddress } from "@/lib/wallet";
 import { CountdownTimer } from "./CountdownTimer";
@@ -36,6 +37,7 @@ export function GiveawayDetailModal({
 
   const isStaff = currentUser?.accessRole === "ADMIN" || currentUser?.accessRole === "CM";
   const giveawayEntries = entries.filter((e) => e.giveawayId === giveaway.id);
+  const hideEntries = giveaway.advancedOptions?.privateEntryList && !isStaff;
   const totalTicketsInPool = giveawayEntries.reduce((s, e) => s + e.snapshotTickets, 0);
   const userEntry = currentUser
     ? giveawayEntries.find((e) => e.memberId === currentUser.id)
@@ -45,9 +47,9 @@ export function GiveawayDetailModal({
     ? calculateMemberTickets(currentUser, giveaway, roles)
     : null;
 
-  const mandatoryRoleObjs = giveaway.mandatoryRoleIds
-    .map((id) => roles.find((r) => r.id === id))
-    .filter((r): r is NonNullable<typeof r> => Boolean(r));
+  const mandatoryRoleObjs = giveaway.mandatoryRoleIds.map(
+    (id) => roles.find((r) => r.id === id) ?? { id, name: giveaway.roleNames?.[id] ?? id, color: "#9aa08e" }
+  );
 
   const missingRoleIds = new Set(breakdown?.missingMandatoryRoles.map((r) => r.id) ?? []);
 
@@ -55,7 +57,8 @@ export function GiveawayDetailModal({
     Boolean(currentUser) &&
     giveaway.status === "LIVE" &&
     !userEntry &&
-    Boolean(currentUser?.inServer) &&
+    Boolean(currentUser?.inServer || giveaway.advancedOptions?.discordTasksOptional) &&
+    !needsDiscordEntry(giveaway) &&
     !currentUser?.isBlacklisted &&
     Boolean(currentUser?.walletAddress) &&
     Boolean(breakdown?.eligible);
@@ -128,15 +131,19 @@ export function GiveawayDetailModal({
 
         <p className="mt-4 text-xs leading-relaxed text-cream/85">{giveaway.description}</p>
 
+        {needsDiscordEntry(giveaway) && (
+          <p className="mt-3 text-xs text-amber">Enter this one in Discord, where you can save the wallet it needs.</p>
+        )}
+
         {/* Stats Strip */}
         <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
           <div className="rounded border border-border bg-surface p-3">
             <div className="text-[10px] uppercase text-muted-fg">Winner Spots</div>
-            <div className="mt-0.5 font-pixel text-lg text-cream">{giveaway.spots}</div>
+            <div className={`mt-0.5 font-pixel text-cream ${giveaway.allocations?.length ? "text-xs" : "text-lg"}`}>{winnersLabel(giveaway)}</div>
           </div>
           <div className="rounded border border-border bg-surface p-3">
             <div className="text-[10px] uppercase text-muted-fg">Entrants</div>
-            <div className="mt-0.5 font-pixel text-lg text-cream">{giveawayEntries.length}</div>
+            <div className="mt-0.5 font-pixel text-lg text-cream">{hideEntries ? "Private" : giveawayEntries.length}</div>
           </div>
           <div className="rounded border border-border bg-surface p-3">
             <div className="text-[10px] uppercase text-muted-fg">Ticket Pool</div>
@@ -288,7 +295,14 @@ export function GiveawayDetailModal({
         <div className="mt-4 rounded border border-border bg-surface p-4 text-xs">
           <div className="font-bold uppercase text-cream">Role Multipliers &amp; Overrides</div>
           <div className="mt-2 grid gap-2 sm:grid-cols-2">
-            {roles.map((r) => {
+            {[
+              ...roles,
+              ...Object.keys(giveaway.roleBonusOverrides)
+                .filter((id) => !roles.some((r) => r.id === id))
+                .map((id) => ({ id, name: giveaway.roleNames?.[id] ?? id, color: "#9aa08e", ticketBonus: 0 })),
+            ]
+              .filter((r) => (giveaway.roleBonusOverrides[r.id] ?? r.ticketBonus) > 0 || giveaway.mandatoryRoleIds.includes(r.id))
+              .map((r) => {
               const override = giveaway.roleBonusOverrides[r.id];
               const effectiveBonus = override !== undefined ? override : r.ticketBonus;
               const isMandatory = giveaway.mandatoryRoleIds.includes(r.id);
@@ -320,13 +334,15 @@ export function GiveawayDetailModal({
           <div className="flex items-center justify-between">
             <span className="flex items-center gap-1.5 font-bold uppercase text-cream">
               <Users className="h-3.5 w-3.5 text-periwinkle" />
-              Current Entrants ({giveawayEntries.length})
+              Current Entrants {hideEntries ? "(private)" : `(${giveawayEntries.length})`}
             </span>
             <span className="text-[10px] text-muted-fg">
               {isStaff ? "CM/Admin View: Wallets visible" : "Public View: Wallets private"}
             </span>
           </div>
-          {giveawayEntries.length === 0 ? (
+          {hideEntries ? (
+            <p className="mt-2 text-muted-fg">The entry list for this giveaway is private.</p>
+          ) : giveawayEntries.length === 0 ? (
             <p className="mt-2 text-muted-fg">No entries yet.</p>
           ) : (
             <div className="mt-2 max-h-44 overflow-y-auto divide-y divide-border/50">

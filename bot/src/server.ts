@@ -1,7 +1,7 @@
 /** Internal HTTP API for instant Website -> Bot dispatch (authenticated with x-bot-secret). */
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { timingSafeEqual } from "node:crypto";
-import type { Client } from "discord.js";
+import { ChannelType, type Client } from "discord.js";
 import { config } from "./config.js";
 import { pool, upsertGiveaway, type GiveawayUpsertInput } from "./db.js";
 import { getGiveaway } from "./roles.js";
@@ -25,7 +25,8 @@ async function readJson(req: IncomingMessage): Promise<Record<string, unknown>> 
   let size = 0;
   for await (const c of req) {
     size += (c as Buffer).length;
-    if (size > 256_000) throw new Error("Payload too large");
+    // Uploaded banner and image travel as data URLs.
+    if (size > 3_000_000) throw new Error("Payload too large");
     chunks.push(c as Buffer);
   }
   const raw = Buffer.concat(chunks).toString("utf8");
@@ -64,6 +65,22 @@ export function startInternalServer(client: Client) {
       if (!client.isReady()) return send(res, 503, { ok: false, error: "Discord client not ready" });
 
       const body = await readJson(req);
+
+      if (url.pathname === "/internal/guild-meta") {
+        const guild = await client.guilds.fetch(config.guildId);
+        const [channels, roles] = await Promise.all([guild.channels.fetch(), guild.roles.fetch()]);
+        return send(res, 200, {
+          ok: true,
+          name: guild.name,
+          channels: [...channels.values()].flatMap((c) =>
+            c && (c.type === ChannelType.GuildText || c.type === ChannelType.GuildAnnouncement) ? [{ id: c.id, name: c.name }] : []
+          ),
+          roles: [...roles.values()]
+            .filter((r) => r.id !== guild.id)
+            .sort((a, b) => b.position - a.position)
+            .map((r) => ({ id: r.id, name: r.name })),
+        });
+      }
 
       if (url.pathname === "/internal/publish-giveaway") {
         const giveaway = (body.giveaway ?? body) as GiveawayUpsertInput & { channelId?: string };

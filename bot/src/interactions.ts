@@ -29,7 +29,7 @@ import {
   ensureUser,
 } from "./giveaways.js";
 import { getGiveaway, loadTicketRules, syncGuildRoles, syncMemberRoles, memberRoleIds } from "./roles.js";
-import { maskWallet, validatePublicWallet } from "./wallet.js";
+import { chainFor, maskWallet, validatePublicWallet } from "./wallet.js";
 
 const EPH = { flags: MessageFlags.Ephemeral } as const;
 
@@ -79,6 +79,13 @@ function breakdownText(ev: { baseTickets: number; matchedRoles: { name: string; 
   return lines.join("\n");
 }
 
+const WALLET_LABELS = {
+  EVM: "Public EVM address (0x...)",
+  SOL: "Public Solana address",
+  BTC: "Public Bitcoin address",
+  ANY: "Public EVM (0x...) or Solana address",
+} as const;
+
 async function handleEnter(client: Client, interaction: Extract<Interaction, { isButton(): boolean }>, giveawayId: string) {
   if (!interaction.isButton()) return;
   const check = await checkEntry(client, giveawayId, interaction.user.id, interaction.user.username);
@@ -97,8 +104,8 @@ async function handleEnter(client: Client, interaction: Extract<Interaction, { i
       .setTitle("Enter Your Public Wallet");
     const input = new TextInputBuilder()
       .setCustomId("wallet")
-      .setLabel("Public EVM (0x...) or Solana address")
-      .setPlaceholder("0x... (never paste private keys or seed phrases)")
+      .setLabel(WALLET_LABELS[chainFor(check.giveaway.blockchain) ?? "ANY"])
+      .setPlaceholder("Public address only, never a private key")
       .setStyle(TextInputStyle.Short)
       .setMinLength(32)
       .setMaxLength(64)
@@ -120,10 +127,10 @@ async function handleEnter(client: Client, interaction: Extract<Interaction, { i
 async function handleWalletModal(client: Client, interaction: ModalSubmitInteraction, giveawayId: string) {
   await interaction.deferReply(EPH);
   const raw = interaction.fields.getTextInputValue("wallet");
-  const v = validatePublicWallet(raw);
+  const check = await checkEntry(client, giveawayId, interaction.user.id, interaction.user.username);
+  const v = validatePublicWallet(raw, chainFor(check.giveaway.blockchain));
   if (!v.valid || !v.normalized) return void (await interaction.editReply(`⛔ ${v.error}`));
 
-  const check = await checkEntry(client, giveawayId, interaction.user.id, interaction.user.username);
   const closed = giveawayOpenForEntry(check.giveaway);
   if (closed) return void (await interaction.editReply(`⛔ ${closed}`));
   if (!check.evaluation.eligible) {
